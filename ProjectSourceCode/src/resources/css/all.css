@@ -394,3 +394,237 @@ main > .container.mt-5.text-center p {
         padding: 1.5rem 1.25rem;
     }
 }
+
+
+/* profile page */
+
+.container.py-5 > .card.mx-auto {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    color: var(--text);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18) !important;
+}
+
+.container.py-5 > .card.mx-auto > .card-body {
+    color: var(--text);
+}
+
+.container.py-5 > .card.mx-auto h1,
+.container.py-5 > .card.mx-auto h4 {
+    color: var(--text);
+    font-weight: 700;
+}
+
+.container.py-5 > .card.mx-auto hr {
+    border-color: var(--border);
+    opacity: 1;
+}
+
+.container.py-5 > .card.mx-auto p {
+    color: var(--muted);
+    line-height: 1.7;
+}
+
+.container.py-5 > .card.mx-auto strong {
+    color: var(--green-hover);
+}
+
+.container.py-5 > .card.mx-auto .card.mb-3 {
+    background: var(--input);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 9px;
+}
+
+.container.py-5 > .card.mx-auto .card-body {
+    color: var(--text);
+}
+
+.container.py-5 > .card.mx-auto img {
+    border: 3px solid var(--green);
+}
+
+
+/* responsive layout */
+
+/* prevent horizontal scrolling */
+html,
+body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+img {
+    max-width: 100%;
+}
+
+/* homepage and profile containers */
+main > .container.mt-5.text-center,
+.container.py-5 > .card.mx-auto {
+    width: calc(100% - 2rem);
+    max-width: 100%;
+}
+
+/* profile page */
+.container.py-5 {
+    padding-top: 2rem !important;
+    padding-bottom: 2rem !important;
+}
+
+.container.py-5 > .card.mx-auto {
+    width: 100%;
+}
+
+.container.py-5 > .card.mx-auto .card-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* registration */
+.auth-page {
+    width: 100%;
+    padding: 2rem 1rem;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 440px;
+}
+
+/* forms */
+.form-control,
+.form-select,
+button,
+.btn {
+    max-width: 100%;
+}
+
+input,
+textarea,
+select {
+    min-width: 0;
+}
+
+/* tablets */
+@media (max-width: 768px) {
+    .navbar {
+        padding: 0.75rem 1rem;
+    }
+
+    .navbar .container-fluid {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    .navbar .d-flex {
+        flex-wrap: wrap;
+    }
+
+    main > .container.mt-5.text-center {
+        margin-top: 2rem !important;
+    }
+
+    .container.py-5 {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .container.py-5 > .card.mx-auto > .card-body {
+        padding: 1.5rem !important;
+    }
+}
+
+/* phones */
+@media (max-width: 576px) {
+    body {
+        font-size: 0.95rem;
+    }
+
+    .navbar {
+        padding: 0.7rem 0.85rem;
+    }
+
+    .navbar-brand {
+        font-size: 1.1rem;
+    }
+
+    .navbar .d-flex {
+        gap: 0.4rem !important;
+    }
+
+    .navbar .btn {
+        font-size: 0.8rem;
+        padding: 0.35rem 0.55rem;
+    }
+
+    .navbar-text {
+        width: 100%;
+        font-size: 0.75rem;
+    }
+
+    main > .container.mt-5.text-center {
+        width: calc(100% - 1.5rem);
+        margin: 1.5rem auto !important;
+        padding: 2rem 1.25rem;
+    }
+
+    main > .container.mt-5.text-center h1 {
+        font-size: 2rem;
+    }
+
+    .auth-page {
+        padding: 1.25rem 0.75rem;
+    }
+
+    .auth-card {
+        padding: 1.5rem 1.1rem;
+    }
+
+    .container.py-5 {
+        padding: 1rem 0.5rem !important;
+    }
+
+    .container.py-5 > .card.mx-auto > .card-body {
+        padding: 1.1rem !important;
+    }
+
+    .container.py-5 > .card.mx-auto h1 {
+        font-size: 1.5rem;
+    }
+
+    .container.py-5 > .card.mx-auto .d-flex.justify-content-between {
+        flex-wrap: wrap;
+        gap: 1rem;
+    }
+
+    .container.py-5 > .card.mx-auto .d-flex.justify-content-between .btn {
+        width: 100%;
+    }
+
+    .choice-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* very small phones */
+@media (max-width: 360px) {
+    .navbar .container-fluid {
+        padding-left: 0;
+        padding-right: 0;
+    }
+
+    .navbar-brand {
+        font-size: 1rem;
+    }
+
+    .main {
+        padding-left: 0.5rem;
+        padding-right: 0.5rem;
+    }
+
+    .auth-card {
+        padding: 1.1rem 0.85rem;
+    }
+}
