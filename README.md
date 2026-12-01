@@ -28,7 +28,7 @@ Once a profile is created users will be able to see a list of other users and cl
 
 ## Deployed Application
 
-
+https://git-match.onrender.com/discover
 
 ## Run Locally
 
