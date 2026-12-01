@@ -160,6 +160,23 @@ main > .container.mt-5.text-center p {
     border-color: var(--green-hover);
 }
 
+.home-options {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+}
+
+.home-options .btn {
+    width: 100%;
+    min-height: 48px;
+}
+
+#login-button {
+    border-radius: 7px;
+    font-weight: 700;
+}
+
+
 /* registration and authentication */
 
 .auth-page {
