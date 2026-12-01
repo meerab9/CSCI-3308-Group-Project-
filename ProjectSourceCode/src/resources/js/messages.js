@@ -3,13 +3,28 @@
  * Talks to the JSON routes in src/routes/messages.js:
  *   GET  /api/connections            -> people you can message
  *   GET  /api/conversations          -> sidebar list
- *   GET  /api/messages/:user?after=  -> a thread (or only messages newer than an id)
+ *   GET  /api/messages/:user?after=  -> a thread (or only messages newer than an id),
+ *                                       plus `seen` for the read receipt
  *   POST /api/messages/:user         -> send { body }
+ *   POST /api/messages/:user/read    -> mark their messages to you as read
+ *
+ * ...and the connection-request routes in src/routes/connections.js:
+ *   GET  /api/connections/requests   -> requests waiting on you
+ *   GET  /api/connections/sent       -> requests you've sent
+ *   POST /api/connections/:user      -> send a request { message }
+ *   POST /api/connections/:user/accept | /decline
+ *   DELETE /api/connections/:user    -> remove a connection
+ *
+ * Unread: a conversation with messages you haven't opened gets a lighter row
+ * and a dot in the sidebar. When you open it, the messages that were unread
+ * stay lighter (with a dot) until you leave the chat, so you can see what's
+ * new, and the page tells the server you've read them. Under your own latest
+ * message you see "Sent" or "Seen <time>".
  *
  * "Live" updates are done by polling: while a chat is open, the page asks for
  * messages newer than the last one it has every few seconds, and refreshes
- * the sidebar a little less often. Open with /messages?with=<username> to
- * jump straight into a chat (e.g. from a profile's "Message" button).
+ * the sidebar and requests a little less often. Open with
+ * /messages?with=<username> to jump straight into a chat.
  */
 (function () {
   'use strict';
@@ -22,15 +37,20 @@
 
   let connections = [];   // [{ username, profile_picture, github, school }]
   let conversations = []; // [{ username, ..., last_body, last_sender, last_sent_at, last_message_id }]
+  let requests = [];      // incoming: [{ username, ..., message, created_at }]
+  let sentRequests = [];  // outgoing, still waiting
   let activeUsername = null;
   let thread = [];        // messages in the open chat, oldest first
   let lastMessageId = 0;
+  let seen = null;        // { message_id, read_at }: your newest message they've read
+  let highlighted = new Set(); // ids of their messages that were unread when they showed up
   let pollTicks = 0;
   let polling = false;
   let sending = false;
 
   const sentToast = new bootstrap.Toast($('sentToast'), { delay: 2500 });
   const newChatModal = bootstrap.Modal.getOrCreateInstance($('newChatModal'));
+  const removeModal = bootstrap.Modal.getOrCreateInstance($('removeModal'));
 
   /* ---------------- helpers ---------------- */
 
@@ -42,7 +62,8 @@
 
   // Same username always gets the same avatar color.
   function colorFor(username) {
-    const palette = ['#8957e5', '#1f6feb', '#db6d28', '#bf3989', '#0e8a7e', '#9e6a03', '#cf222e', '#1a7f37'];
+    // Muted tones that sit well on the sage theme; all keep white initials readable.
+    const palette = ['#5F7F63', '#6E6494', '#9A6B4F', '#4F6F8C', '#8E5D58', '#6F7A43', '#4E7F78', '#8A5D7A'];
     let hash = 0;
     for (const ch of username) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
     return palette[hash % palette.length];
@@ -52,7 +73,15 @@
     if (person.profile_picture) {
       return `<img src="${escapeHTML(person.profile_picture)}" alt="">`;
     }
-    return escapeHTML(person.username.slice(0, 2).toUpperCase());
+    // "demo_ava" -> "DA", "priya.ml" -> "PM", "wayne" -> "WA"
+    const parts = person.username.split(/[._-]+/).filter(Boolean);
+    const initials = parts.length > 1 ? parts[0][0] + parts[1][0] : person.username.slice(0, 2);
+    return escapeHTML(initials.toUpperCase());
+  }
+
+  function showToast(text) {
+    $('toastText').textContent = text;
+    sentToast.show();
   }
 
   function setAvatar(el, person) {
@@ -73,10 +102,34 @@
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   }
 
+  // "3:42 PM" — the day is shown by the separator above the message.
+  function clockTime(iso) {
+    return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
   function fullTime(iso) {
     return new Date(iso).toLocaleString([], {
       month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
     });
+  }
+
+  // Read receipt time: "3:42 PM" if it was today, otherwise "Nov 3, 3:42 PM".
+  function seenTime(iso) {
+    return new Date(iso).toDateString() === new Date().toDateString() ? clockTime(iso) : fullTime(iso);
+  }
+
+  // Day separator text: "Today", "Yesterday", "Monday" (this week),
+  // "Mon, Nov 3", or "Mon, Nov 3, 2025" for another year.
+  function dayLabel(iso) {
+    const d = new Date(iso);
+    const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+    const daysAgo = Math.round((startOf(new Date()) - startOf(d)) / (24 * 60 * 60 * 1000));
+    if (daysAgo === 0) return 'Today';
+    if (daysAgo === 1) return 'Yesterday';
+    if (daysAgo > 1 && daysAgo < 7) return d.toLocaleDateString([], { weekday: 'long' });
+    const opts = { weekday: 'short', month: 'short', day: 'numeric' };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString([], opts);
   }
 
   function showError(el, msg) {
@@ -93,7 +146,7 @@
       ...options,
     });
     if (res.status === 401) {
-      window.location.href = '/';
+      window.location.href = '/login';
       throw new Error('Signed out');
     }
     let data = {};
@@ -117,7 +170,11 @@
   async function loadConversations() {
     const data = await api('/api/conversations');
     conversations = data.conversations;
+    // The open chat is being read right now, so it never counts as unread.
+    const open = conversations.find((c) => c.username === activeUsername);
+    if (open) open.unread_count = 0;
     renderConvoList();
+    refreshNavBadge();
   }
 
   function renderConvoList() {
@@ -143,15 +200,22 @@
       const preview = c.last_body === null
         ? '<i>New conversation</i>'
         : (c.last_sender === me ? 'You: ' : '') + escapeHTML(c.last_body);
+      const active = c.username === activeUsername;
+      const unread = !active && c.unread_count > 0;
+      const unreadLabel = unread ? `, ${c.unread_count} unread` : '';
       return `
-        <button type="button" class="gm-convo ${c.username === activeUsername ? 'active' : ''}" data-username="${escapeHTML(c.username)}">
+        <button type="button" class="gm-convo ${active ? 'active' : ''} ${unread ? 'unread' : ''}" data-username="${escapeHTML(c.username)}"
+                aria-label="@${escapeHTML(c.username)}${unreadLabel}">
           <div class="gm-avatar" style="background:${c.profile_picture ? 'transparent' : colorFor(c.username)}">${avatarInner(c)}</div>
           <div class="flex-grow-1 overflow-hidden">
             <div class="d-flex justify-content-between">
               <span class="gm-convo-name">@${escapeHTML(c.username)}</span>
               <span class="gm-convo-time">${c.last_sent_at ? shortTime(c.last_sent_at) : ''}</span>
             </div>
-            <div class="gm-convo-preview">${preview}</div>
+            <div class="d-flex align-items-center gap-2">
+              <div class="gm-convo-preview flex-grow-1">${preview}</div>
+              ${unread ? `<span class="gm-unread-count" aria-hidden="true">${c.unread_count > 99 ? '99+' : c.unread_count}</span>` : ''}
+            </div>
           </div>
         </button>`;
     }).join('');
@@ -167,6 +231,9 @@
     activeUsername = username;
     thread = [];
     lastMessageId = 0;
+    seen = null;
+    highlighted = new Set();
+    setComposerEnabled(true);
 
     const person = personFor(username);
     $('chatPlaceholder').classList.add('d-none');
@@ -192,42 +259,102 @@
     try {
       const data = await api(`/api/messages/${encodeURIComponent(username)}`);
       if (activeUsername !== username) return; // user clicked away while loading
-      appendMessages(data.messages);
+      appendMessages(data.messages, data.seen);
       $('messageInput').focus();
     } catch (err) {
       if (activeUsername !== username) return;
       $('messages').innerHTML = '';
+      if (err.status === 403) setComposerEnabled(false);
       showError($('messageError'), err.message);
     }
   }
 
-  function appendMessages(newOnes) {
+  // Adds new messages to the open thread, updates the read receipt, and tells
+  // the server about anything from them we've now shown on screen.
+  function appendMessages(newOnes, newSeen) {
     const fresh = newOnes.filter((m) => m.message_id > lastMessageId);
-    if (fresh.length === 0 && thread.length > 0) return;
+    const seenChanged = newSeen !== undefined &&
+      (newSeen ? newSeen.message_id : 0) !== (seen ? seen.message_id : 0);
+    if (newSeen !== undefined) seen = newSeen;
+    if (fresh.length === 0 && thread.length > 0 && !seenChanged) return;
 
     thread.push(...fresh);
     if (thread.length) lastMessageId = thread[thread.length - 1].message_id;
 
+    const unreadFromThem = fresh.filter((m) => m.sender !== me && !m.read_at);
+    unreadFromThem.forEach((m) => highlighted.add(m.message_id));
+
     const box = $('messages');
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    renderThread();
 
+    // Don't yank the user down if they scrolled up to read older messages.
+    if (fresh.length && (nearBottom || fresh.some((m) => m.sender === me) || fresh.length === thread.length)) {
+      box.scrollTop = box.scrollHeight;
+    }
+
+    if (unreadFromThem.length) markRead(activeUsername);
+  }
+
+  function renderThread() {
+    const box = $('messages');
     if (thread.length === 0) {
       box.innerHTML = `<div class="gm-thread-empty">No messages yet. Say hi to @${escapeHTML(activeUsername)}! 👋</div>`;
       return;
     }
 
-    box.innerHTML = thread.map((m) => `
-      <div class="gm-msg ${m.sender === me ? 'me' : 'them'}">${escapeHTML(m.body)}<div class="gm-msg-time">${fullTime(m.sent_at)}</div></div>`
-    ).join('');
+    const myLast = [...thread].reverse().find((m) => m.sender === me);
+    const html = [];
+    let lastDay = null;
 
-    // Don't yank the user down if they scrolled up to read older messages.
-    if (nearBottom || fresh.some((m) => m.sender === me) || fresh.length === thread.length) {
-      box.scrollTop = box.scrollHeight;
+    for (const m of thread) {
+      const day = new Date(m.sent_at).toDateString();
+      if (day !== lastDay) {
+        html.push(`<div class="gm-day" role="separator"><span>${escapeHTML(dayLabel(m.sent_at))}</span></div>`);
+        lastDay = day;
+      }
+
+      const mine = m.sender === me;
+      const unread = !mine && highlighted.has(m.message_id);
+      // No whitespace inside the bubble: it uses white-space: pre-wrap.
+      html.push(
+        `<div class="gm-msg ${mine ? 'me' : 'them'}${unread ? ' unread' : ''}" title="${escapeHTML(fullTime(m.sent_at))}">` +
+          (unread ? '<span class="gm-unread-dot"></span><span class="visually-hidden">New: </span>' : '') +
+          `${escapeHTML(m.body)}<div class="gm-msg-time">${clockTime(m.sent_at)}</div></div>`
+      );
+
+      if (myLast && m.message_id === myLast.message_id) {
+        const isSeen = seen && seen.message_id >= m.message_id;
+        html.push(isSeen
+          ? `<div class="gm-receipt seen"><i class="bi bi-check2-all"></i> Seen ${escapeHTML(seenTime(seen.read_at))}</div>`
+          : '<div class="gm-receipt"><i class="bi bi-check2"></i> Sent</div>');
+      }
     }
+    box.innerHTML = html.join('');
+  }
+
+  // Tell the server we've read their messages, then clear the unread count.
+  async function markRead(username) {
+    try {
+      await api(`/api/messages/${encodeURIComponent(username)}/read`, { method: 'POST' });
+      const convo = conversations.find((c) => c.username === username);
+      if (convo) convo.unread_count = 0;
+      renderConvoList();
+      refreshNavBadge();
+    } catch (err) {
+      // Not critical: the next poll will try again.
+    }
+  }
+
+  function setComposerEnabled(enabled) {
+    $('messageInput').disabled = !enabled;
+    $('sendBtn').disabled = !enabled;
+    $('chatMenuBtn').disabled = !enabled;
   }
 
   function closeConversation() {
     activeUsername = null;
+    highlighted = new Set();
     $('shell').classList.remove('chat-open');
     $('chatActive').classList.add('d-none');
     $('chatPlaceholder').classList.remove('d-none');
@@ -289,12 +416,126 @@
     }
   });
 
+  /* ---------------- connection requests ---------------- */
+
+  async function loadRequests() {
+    const [incoming, outgoing] = await Promise.all([
+      api('/api/connections/requests'),
+      api('/api/connections/sent'),
+    ]);
+    requests = incoming.requests;
+    sentRequests = outgoing.sent;
+    renderRequests();
+  }
+
+  async function loadConnections() {
+    const data = await api('/api/connections');
+    connections = data.connections;
+  }
+
+  function renderRequests() {
+    $('requestsSection').hidden = requests.length === 0;
+    $('requestsCount').textContent = requests.length;
+    refreshNavBadge();
+
+    $('requestsList').innerHTML = requests.map((r) => `
+      <div class="gm-request" data-username="${escapeHTML(r.username)}">
+        <div class="gm-request-top">
+          <div class="gm-avatar" style="background:${r.profile_picture ? 'transparent' : colorFor(r.username)}">${avatarInner(r)}</div>
+          <div class="flex-grow-1 overflow-hidden">
+            <div class="gm-convo-name text-truncate">@${escapeHTML(r.username)}</div>
+            <div class="small gm-muted text-truncate">${escapeHTML(r.school || 'Wants to connect')}</div>
+          </div>
+          <span class="gm-convo-time">${shortTime(r.created_at)}</span>
+        </div>
+        ${r.message ? `<p class="gm-request-note">${escapeHTML(r.message)}</p>` : ''}
+        <div class="gm-request-actions">
+          <button type="button" class="btn btn-gm btn-sm" data-action="accept">Accept</button>
+          <button type="button" class="btn btn-gm-ghost btn-sm" data-action="decline">Decline</button>
+        </div>
+        <div class="gm-error" role="alert"></div>
+      </div>`).join('');
+
+    $('requestsList').querySelectorAll('.gm-request button').forEach((btn) =>
+      btn.addEventListener('click', () => respondToRequest(btn.closest('.gm-request'), btn.dataset.action))
+    );
+  }
+
+  async function respondToRequest(card, action) {
+    const username = card.dataset.username;
+    card.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      await api(`/api/connections/${encodeURIComponent(username)}/${action}`, { method: 'POST' });
+      requests = requests.filter((r) => r.username !== username);
+      renderRequests();
+      if (action === 'accept') {
+        await Promise.all([loadConnections(), loadConversations()]);
+        await openConversation(username);
+        showToast(`You're connected with @${username}!`);
+      }
+    } catch (err) {
+      card.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      showError(card.querySelector('.gm-error'), err.message);
+    }
+  }
+
+  // Keep the red number on the navbar's Messages button in sync:
+  // requests waiting on you + unread messages (same count the server puts there).
+  function refreshNavBadge() {
+    const unread = conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0);
+    updateNavBadge(requests.length + unread);
+  }
+
+  function updateNavBadge(count) {
+    const link = document.querySelector('nav a[href="/messages"]');
+    if (!link) return;
+    let badge = $('navRequestBadge');
+    if (count === 0) {
+      if (badge) badge.remove();
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.id = 'navRequestBadge';
+      badge.className = 'position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger';
+      link.classList.add('position-relative');
+      link.appendChild(badge);
+    }
+    badge.innerHTML = `${count}<span class="visually-hidden"> unread messages and connection requests</span>`;
+  }
+
+  /* ---------------- remove connection ---------------- */
+
+  $('removeConnectionBtn').addEventListener('click', () => {
+    if (!activeUsername) return;
+    $('removeName').textContent = '@' + activeUsername;
+    hideError($('removeError'));
+    removeModal.show();
+  });
+
+  $('confirmRemoveBtn').addEventListener('click', async () => {
+    const username = activeUsername;
+    if (!username) return;
+    $('confirmRemoveBtn').disabled = true;
+    try {
+      await api(`/api/connections/${encodeURIComponent(username)}`, { method: 'DELETE' });
+      removeModal.hide();
+      closeConversation();
+      await Promise.all([loadConnections(), loadConversations()]);
+      showToast(`Removed @${username} from your connections`);
+    } catch (err) {
+      showError($('removeError'), err.message);
+    } finally {
+      $('confirmRemoveBtn').disabled = false;
+    }
+  });
+
   /* ---------------- New Chat modal ---------------- */
 
   function renderFriendPills() {
     const box = $('friendPills');
     if (connections.length === 0) {
-      box.innerHTML = '<span class="gm-muted small">No connections yet. Match with someone first, then you can message them here.</span>';
+      box.innerHTML = '<span class="gm-muted small">No connections yet. Type someone\'s username above and send them a connection request.</span>';
       return;
     }
     box.innerHTML = connections.map((c) => `
@@ -336,11 +577,11 @@
     }
     if (!valid) return;
 
-    // Quick client-side check for a friendlier message; the server enforces it too.
+    // Not connected yet: offer to send a connection request with this message
+    // as the intro note instead. (The server enforces all of this too.)
     const connection = findConnection(recipient);
     if (!connection) {
-      recipientEl.classList.add('is-invalid');
-      showError($('recipientError'), `You're not connected with @${recipient}. Match with them first to start a chat.`);
+      offerRequest(recipient);
       return;
     }
 
@@ -350,7 +591,7 @@
       newChatModal.hide();
       await loadConversations();
       await openConversation(connection.username);
-      sentToast.show();
+      showToast('Message sent!');
     } catch (err) {
       showError($('firstMessageError'), err.message);
     } finally {
@@ -358,12 +599,62 @@
     }
   });
 
+  function offerRequest(recipient) {
+    const alreadySent = sentRequests.some((s) => s.username.toLowerCase() === recipient.toLowerCase());
+    $('requestOffer').hidden = false;
+    $('sendRequestBtn').hidden = alreadySent;
+    $('requestOfferText').textContent = alreadySent
+      ? `You already sent @${recipient} a connection request. You can message them once they accept.`
+      : `You're not connected with @${recipient} yet. Send them a connection request, and your message will go with it as a short intro (300 characters max).`;
+  }
+
+  function hideRequestOffer() {
+    $('requestOffer').hidden = true;
+  }
+
+  $('sendRequestBtn').addEventListener('click', async () => {
+    const recipient = $('recipientInput').value.trim().replace(/^@/, '');
+    const note = $('firstMessageInput').value.trim();
+    hideError($('firstMessageError'));
+    if (!note) {
+      $('firstMessageInput').classList.add('is-invalid');
+      showError($('firstMessageError'), 'Write a short intro to go with your request.');
+      return;
+    }
+
+    $('sendRequestBtn').disabled = true;
+    try {
+      const data = await api(`/api/connections/${encodeURIComponent(recipient)}`, {
+        method: 'POST',
+        body: JSON.stringify({ message: note }),
+      });
+      newChatModal.hide();
+      if (data.status === 'accepted') {
+        // They had already asked to connect with you, so you're matched now.
+        await Promise.all([loadConnections(), loadConversations(), loadRequests()]);
+        await openConversation(recipient);
+        showToast(`You're connected with @${recipient}!`);
+      } else {
+        await loadRequests();
+        showToast(`Request sent to @${recipient}`);
+      }
+    } catch (err) {
+      showError(err.status === 404 ? $('recipientError') : $('firstMessageError'), err.message);
+    } finally {
+      $('sendRequestBtn').disabled = false;
+    }
+  });
+
+  // Typing a different username hides the request offer again.
+  $('recipientInput').addEventListener('input', hideRequestOffer);
+
   $('newChatModal').addEventListener('show.bs.modal', renderFriendPills);
   $('newChatModal').addEventListener('hidden.bs.modal', () => {
     $('newChatForm').reset();
     ['recipientInput', 'firstMessageInput'].forEach((id) => $(id).classList.remove('is-invalid'));
     hideError($('recipientError'));
     hideError($('firstMessageError'));
+    hideRequestOffer();
   });
 
   /* ---------------- polling ---------------- */
@@ -374,11 +665,24 @@
     try {
       if (activeUsername) {
         const username = activeUsername;
-        const data = await api(`/api/messages/${encodeURIComponent(username)}?after=${lastMessageId}`);
-        if (activeUsername === username) appendMessages(data.messages);
+        try {
+          const data = await api(`/api/messages/${encodeURIComponent(username)}?after=${lastMessageId}`);
+          if (activeUsername === username) appendMessages(data.messages, data.seen);
+        } catch (err) {
+          // They removed the connection while this chat was open.
+          if (err.status === 403 && activeUsername === username) {
+            setComposerEnabled(false);
+            showError($('messageError'), `You're no longer connected with @${username}.`);
+            loadConnections().catch(() => {});
+          } else {
+            throw err;
+          }
+        }
       }
       pollTicks += 1;
-      if (pollTicks % LIST_POLL_EVERY === 0) await loadConversations();
+      if (pollTicks % LIST_POLL_EVERY === 0) {
+        await Promise.all([loadConversations(), loadRequests()]);
+      }
     } catch (err) {
       // Network blips are fine; the next poll will catch up.
     } finally {
@@ -393,8 +697,7 @@
 
   async function init() {
     try {
-      const [conn] = await Promise.all([api('/api/connections'), loadConversations()]);
-      connections = conn.connections;
+      await Promise.all([loadConnections(), loadConversations(), loadRequests()]);
     } catch (err) {
       $('convoList').innerHTML = `<div class="gm-empty-list">${escapeHTML(err.message)}</div>`;
       return;

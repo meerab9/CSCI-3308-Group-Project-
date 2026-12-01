@@ -1,0 +1,11 @@
+#!/bin/bash
+# Copy to init_db.sh (gitignored) and paste in the External Database URL from
+# the Render dashboard. DO NOT PUSH init_db.sh: the URL contains the password.
+PG_URI="<DATABASE_EXTERNAL_URL>"
+
+# Run each .sql file in order (001, 002, ...). Safe to run more than once.
+cd "$(dirname "$0")" || exit 1
+for file in src/init_data/*.sql; do
+    echo "Executing $file..."
+    psql "$PG_URI" -v ON_ERROR_STOP=1 -f "$file" || exit 1
+done

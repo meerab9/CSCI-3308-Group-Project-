@@ -13,6 +13,7 @@ const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const crypto = require('crypto');
 const { db } = require('./db');
+const { ensureMessageSchema } = require('./lib/messageSchema');
 const { isValidUsername, isValidPassword, normalizeGithub, trimOrNull } = require('./lib/validators');
 const validateRegistration = require('./validateRegistration');
 
@@ -50,6 +51,38 @@ app.use(
 // Make the logged-in user available to every view (navbar etc).
 app.use((req, res, next) => {
   res.locals.user = req.session.user;
+  next();
+});
+
+// Number on the navbar's Messages button: connection requests waiting on the
+// logged-in user plus unread messages from people they're connected with.
+// Only runs for page loads, not API calls or static files, and never blocks a
+// page if the query fails.
+app.use(async (req, res, next) => {
+  if (!req.session.user || req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/resources') || req.path.startsWith('/uploads')) {
+    return next();
+  }
+  try {
+    await ensureMessageSchema();
+    const row = await db.one(
+      `SELECT
+         (SELECT COUNT(*) FROM connections WHERE addressee = $1 AND status = 'pending')::int AS requests,
+         (SELECT COUNT(*) FROM messages m
+           WHERE m.recipient = $1 AND m.read_at IS NULL
+             AND EXISTS (
+               SELECT 1 FROM connections c
+                WHERE c.status = 'accepted'
+                  AND ((c.requester = $1 AND c.addressee = m.sender)
+                    OR (c.requester = m.sender AND c.addressee = $1))
+             ))::int AS unread`,
+      [req.session.user.username]
+    );
+    res.locals.pendingRequests = row.requests;
+    res.locals.unreadMessages = row.unread;
+    res.locals.messagesBadge = row.requests + row.unread;
+  } catch (err) {
+    res.locals.messagesBadge = 0;
+  }
   next();
 });
 
@@ -109,6 +142,49 @@ app.get('/welcome', (req, res) => {
 // JSON API (auth + profile reads) — see routes/api.js.
 app.use('/api', require('./routes/api'));
 
+// JSON API for connection requests (send, accept, decline) — see routes/connections.js.
+// Mounted before discover so POST /api/connections/:username (used by both the
+// Discover page's Connect button and the Messages page) is handled here.
+app.use('/api', require('./routes/connections'));
+
+// JSON API for Discover profiles.
+app.use('/api', require('./routes/discover'));
+
+// JSON API for matching (algorithm input + ranked results) — see routes/matches.js.
+app.use('/api', require('./routes/matches'));
+
+// JSON API for messaging (conversations, threads, sending) — see routes/messages.js.
+app.use('/api', require('./routes/messages'));
+
+// Discover page
+// Discover page
+app.get('/discover', requireAuth, (req, res) => {
+    res.render('pages/discover');
+});
+// Messaging page. The page itself is a shell; resources/js/messages.js loads
+// conversations and threads from the /api messaging routes.
+app.get('/messages', requireAuth, (req, res) => {
+  res.render('pages/messages');
+});
+
+app.get('/login', (req, res) => {
+  if (req.session.user) return res.redirect('/');
+  res.render('pages/login', loginViewData());
+});
+
+app.post('/login', async (req, res) => {
+  const username = (req.body.username || '').trim();
+  const password = req.body.password || '';
+  const user = await db.oneOrNone('SELECT username, password FROM users WHERE username = $1;', [username]);
+  // OAuth-only accounts have no password hash, so they can't log in this way.
+  const match = user && user.password && (await bcrypt.compare(password, user.password));
+  if (!match) {
+    return res.status(401).render('pages/login', loginViewData({ username }, 'Incorrect username or password.'));
+  }
+  req.session.user = { username: user.username };
+  req.session.save(() => res.redirect('/discover'));
+});
+
 app.get('/', (req, res) => {
   res.render('pages/home');
 });
@@ -119,6 +195,31 @@ app.get('/register', (req, res) => {
 
 app.post('/register', withUpload, async (req, res) => {
   const form = req.body;
+
+	      // Parse and clean structured skills
+      const skills = [
+        ...new Map(
+          (form.skills || '')
+            .split(',')
+            .map(skill => skill.trim())
+            .filter(skill => skill.length > 0 && skill.length <= 100)
+            .map(skill => [skill.toLowerCase(), skill])
+        ).values()
+      ];
+
+      // Parse and clean structured interests
+      const structuredInterests = [
+        ...new Map(
+          (form.structured_interests || '')
+            .split(',')
+            .map(interest => interest.trim())
+            .filter(interest => interest.length > 0 && interest.length <= 100)
+            .map(interest => [interest.toLowerCase(), interest])
+        ).values()
+      ];
+
+
+
   const password = form.password || '';
   if (!isValidPassword(password)) {
     return failRegister(req, res, 'Password must be at least 8 characters.');
@@ -151,11 +252,687 @@ app.post('/register/complete', withUpload, async (req, res) => {
   await createUser(req, res, { identity: pending, fallbackPicture: pending.avatarUrl });
 });
 
+//Jessica's routes for profile pages
+//GET REQUEST FOR PROFILE PAGE
+app.get('/profile', requireAuth, async (req, res) => {
+
+  try {
+
+    const username = req.session.user.username;
+
+
+    const user = await db.oneOrNone(
+      `
+      SELECT
+        username,
+        full_name,
+	bio,
+	major,
+	location,
+	profile_picture,
+        github,
+        school,
+        cs_interests,
+        other_interests,
+        looking_for,
+        created_at
+
+      FROM users
+
+      WHERE username = $1;
+      `,
+      [username]
+    );
+
+
+    if (!user) {
+      return res.status(404).send('User not found.');
+    }
+
+    // Load the user's saved skills
+    const skills = await db.any(
+      `
+      SELECT s.skill_name
+      FROM skills s
+      JOIN user_skills us
+        ON s.skill_id = us.skill_id
+      WHERE us.username = $1
+      ORDER BY s.skill_name;
+      `,
+      [username]
+    );
+
+    // Load the user's saved structured interests
+    const structuredInterests = await db.any(
+      `
+      SELECT i.interest_name
+      FROM interests i
+      JOIN user_interests ui
+        ON i.interest_id = ui.interest_id
+      WHERE ui.username = $1
+      ORDER BY i.interest_name;
+      `,
+      [username]
+    );
+
+    // Convert the results into comma-separated strings
+    
+    // Keep skills and interests as arrays for the profile page
+    user.skills = skills.map(skill => skill.skill_name);
+
+    user.structured_interests = structuredInterests.map(
+      interest => interest.interest_name
+    )
+	.join(', ');
+
+    // Load the user's saved projects
+    const projects = await db.any(
+  `
+  SELECT
+    project_id,
+    project_name,
+    description,
+    project_url,
+    technologies
+  FROM projects
+  WHERE username = $1
+  ORDER BY created_at DESC;
+  `,
+  [username]
+);
+
+    const prompts = await db.any(
+      `
+      SELECT
+        prompt_id,
+        prompt,
+        answer
+
+      FROM user_prompts
+
+      WHERE username = $1
+
+      ORDER BY prompt_id;
+      `,
+      [username]
+    );
+
+
+    res.render('pages/profile', {
+      user,
+      prompts,
+	projects
+    });
+
+
+  } catch (error) {
+
+    console.log(error);
+
+    res.status(500).send(
+      'Unable to load profile.'
+    );
+
+  }
+
+});
+
+//GET REQUEST for profile EDIT page
+
+app.get('/profile/edit', requireAuth, async (req, res) => {
+
+  try {
+
+    const username =
+      req.session.user.username;
+
+
+    const user = await db.one(
+      `
+      SELECT
+    	username,
+    	profile_picture,
+    	full_name,
+    	bio,
+    	major,
+    	location,
+    	github,
+    	school,
+    	cs_interests,
+    	other_interests,
+    	looking_for
+
+      FROM users
+
+      WHERE username = $1;
+      `,
+      [username]
+    );
+
+	    // Load the user's saved skills
+    const skills = await db.any(
+      `
+      SELECT s.skill_name
+      FROM skills s
+      JOIN user_skills us
+        ON s.skill_id = us.skill_id
+      WHERE us.username = $1
+      ORDER BY s.skill_name;
+      `,
+      [username]
+    );
+
+    // Load the user's saved structured interests
+    const structuredInterests = await db.any(
+      `
+      SELECT i.interest_name
+      FROM interests i
+      JOIN user_interests ui
+        ON i.interest_id = ui.interest_id
+      WHERE ui.username = $1
+      ORDER BY i.interest_name;
+      `,
+      [username]
+    );
+
+    user.skills = skills
+      .map(skill => skill.skill_name)
+      .join(', ');
+
+    user.structured_interests = structuredInterests
+      .map(interest => interest.interest_name)
+      .join(', ');
+
+    // Load the user's saved projects
+    const projects = await db.any(
+      `
+      SELECT
+        project_id,
+        project_name,
+        description,
+        project_url,
+        technologies
+      FROM projects
+      WHERE username = $1
+      ORDER BY created_at DESC;
+      `,
+      [username]
+    );
+
+// Format technologies for the edit form
+projects.forEach(project => {
+  project.technologies = (project.technologies || []).join(', ');
+});
+    
+const prompts = await db.any(
+      `
+      SELECT
+        prompt,
+        answer
+
+      FROM user_prompts
+
+      WHERE username = $1
+
+      ORDER BY prompt_id;
+      `,
+      [username]
+    );
+
+
+    const promptSlots = [];
+
+
+    for (let i = 0; i < MAX_PROMPTS; i++) {
+
+      promptSlots.push({
+
+        index: i + 1,
+
+        selected:
+          prompts[i]?.prompt || '',
+
+        answer:
+          prompts[i]?.answer || '',
+
+        options:
+          PROFILE_PROMPTS
+
+      });
+
+    }
+
+
+    res.render('pages/edit-profile', {
+      user,
+      promptSlots,
+	projects
+    });
+
+
+  } catch (error) {
+
+    console.log(error);
+
+    res.status(500).send(
+      'Unable to load profile.'
+    );
+
+  }
+
+});
+
+// POST REQUEST for profile EDIT page
+
+app.post(
+  '/profile/edit',
+
+  requireAuth,
+
+  withProfileUpload,
+
+  async (req, res) => {
+
+    const username =
+      req.session.user.username;
+
+
+    try {
+
+      if (req.profileUploadError) {
+
+        return res
+          .status(400)
+          .send(req.profileUploadError);
+
+      }
+
+
+      const form =
+        req.body;
+
+      // Parse and clean structured skills
+      const skills = [
+        ...new Map(
+          (form.skills || '')
+            .split(',')
+            .map(skill => skill.trim())
+            .filter(skill => skill.length > 0 && skill.length <= 100)
+            .map(skill => [skill.toLowerCase(), skill])
+        ).values()
+      ];
+
+      // Parse and clean structured interests
+      const structuredInterests = [
+        ...new Map(
+          (form.structured_interests || '')
+            .split(',')
+            .map(interest => interest.trim())
+            .filter(interest => interest.length > 0 && interest.length <= 100)
+            .map(interest => [interest.toLowerCase(), interest])
+        ).values()
+      ];
+
+// Collect submitted project fields
+const projectNames = [].concat(form.project_name || []);
+const projectDescriptions = [].concat(form.project_description || []);
+const projectUrls = [].concat(form.project_url || []);
+const projectTechnologies = [].concat(
+  form.project_technologies || []
+);
+
+// Combine the submitted fields into project objects
+const projects = projectNames
+  .map((name, index) => ({
+    project_name: (name || '').trim(),
+    description: (projectDescriptions[index] || '').trim(),
+    project_url: (projectUrls[index] || '').trim(),
+    technologies: (projectTechnologies[index] || '')
+      .split(',')
+      .map(technology => technology.trim())
+      .filter(technology => technology.length > 0)
+  }))
+  .filter(project =>
+    project.project_name.length > 0 &&
+    project.project_name.length <= 150
+  );
+      
+const github =
+        normalizeGithub(form.github);
+
+
+      if (github === null) {
+
+        if (req.file) {
+          fs.unlink(
+            req.file.path,
+            () => {}
+          );
+        }
+
+        return res
+          .status(400)
+          .send(
+            'GitHub must be a username or a github.com profile link.'
+          );
+
+      }
+
+
+      const lookingFor =
+        LOOKING_FOR_OPTIONS.includes(
+          form.looking_for
+        )
+          ? form.looking_for
+          : 'both';
+
+
+      const promptNames =
+        [].concat(
+          form.prompt || []
+        );
+
+
+      const promptAnswers =
+        [].concat(
+          form.prompt_answer || []
+        );
+
+
+      const prompts =
+        promptNames
+
+          .map((prompt, i) => ({
+
+            prompt,
+
+            answer:
+              (
+                promptAnswers[i] || ''
+              ).trim()
+
+          }))
+
+          .filter(
+            p =>
+              PROFILE_PROMPTS.includes(
+                p.prompt
+              ) &&
+              p.answer
+          )
+
+          .slice(
+            0,
+            MAX_PROMPTS
+          );
+
+
+      const currentUser =
+        await db.one(
+          `
+          SELECT profile_picture
+
+          FROM users
+
+          WHERE username = $1;
+          `,
+          [username]
+        );
+
+
+      const newPicture =
+        req.file
+          ? '/uploads/' +
+            req.file.filename
+          : currentUser.profile_picture;
+
+
+      await db.tx(
+        async transaction => {
+
+
+          await transaction.none(
+            `
+            UPDATE users
+
+            SET
+    		profile_picture = $1,
+    		full_name = $2,
+    		bio = $3,
+    		major = $4,
+    		location = $5,
+    		github = $6,
+    		school = $7,
+    		cs_interests = $8,
+    		other_interests = $9,
+    		looking_for = $10
+
+	WHERE username = $11;
+            `,
+            [
+    newPicture,
+
+    trimOrNull(form.full_name),
+    trimOrNull(form.bio),
+    trimOrNull(form.major),
+    trimOrNull(form.location),
+
+    github || null,
+    trimOrNull(form.school),
+    trimOrNull(form.cs_interests),
+    trimOrNull(form.other_interests),
+
+    lookingFor,
+    username
+]
+
+
+          );
+
+          // Replace the user's old skills
+          await transaction.none(
+            `
+            DELETE FROM user_skills
+            WHERE username = $1;
+            `,
+            [username]
+          );
+
+          // Save and link each skill
+          for (const skill of skills) {
+            const savedSkill = await transaction.one(
+              `
+              INSERT INTO skills (skill_name)
+              VALUES ($1)
+              ON CONFLICT (skill_name)
+              DO UPDATE SET skill_name = EXCLUDED.skill_name
+              RETURNING skill_id;
+              `,
+              [skill]
+            );
+
+            await transaction.none(
+              `
+              INSERT INTO user_skills (username, skill_id)
+              VALUES ($1, $2);
+              `,
+              [username, savedSkill.skill_id]
+            );
+          }
+
+
+          // Replace the user's old structured interests
+          await transaction.none(
+            `
+            DELETE FROM user_interests
+            WHERE username = $1;
+            `,
+            [username]
+          );
+
+          // Save and link each structured interest
+          for (const interest of structuredInterests) {
+            const savedInterest = await transaction.one(
+              `
+              INSERT INTO interests (interest_name)
+              VALUES ($1)
+              ON CONFLICT (interest_name)
+              DO UPDATE SET interest_name = EXCLUDED.interest_name
+              RETURNING interest_id;
+              `,
+              [interest]
+            );
+
+            await transaction.none(
+              `
+              INSERT INTO user_interests (username, interest_id)
+              VALUES ($1, $2);
+              `,
+              [username, savedInterest.interest_id]
+            );
+          }
+          
+          // Replace the user's old projects
+          await transaction.none(
+            `
+            DELETE FROM projects
+            WHERE username = $1;
+            `,
+            [username]
+          );
+
+          // Save each submitted project
+          for (const project of projects) {
+            await transaction.none(
+              `
+              INSERT INTO projects (
+                username,
+                project_name,
+                description,
+                project_url,
+                technologies
+              )
+              VALUES ($1, $2, $3, $4, $5);
+              `,
+              [
+                username,
+                project.project_name,
+                project.description || null,
+                project.project_url || null,
+                project.technologies
+              ]
+            );
+          }
+
+// Replace the user's old prompts
+
+          await transaction.none(
+            `
+            DELETE FROM user_prompts
+            WHERE username = $1;
+            `,
+            [username]
+          );
+
+
+          for (const prompt of prompts) {
+
+            await transaction.none(
+              `
+              INSERT INTO user_prompts
+                (
+                  username,
+                  prompt,
+                  answer
+                )
+
+              VALUES(
+                $1,
+                $2,
+                $3
+              );
+              `,
+              [
+                username,
+                prompt.prompt,
+                prompt.answer
+              ]
+            );
+
+          }
+
+        }
+      );
+
+
+      // If they uploaded a new local image,
+      // remove their old local image.
+
+      if (
+        req.file &&
+        currentUser.profile_picture &&
+        currentUser.profile_picture.startsWith(
+          '/uploads/'
+        )
+      ) {
+
+        const oldFile =
+          path.join(
+            UPLOAD_DIR,
+            path.basename(
+              currentUser.profile_picture
+            )
+          );
+
+
+        fs.unlink(
+          oldFile,
+          () => {}
+        );
+
+      }
+
+
+      res.redirect('/profile');
+
+
+    } catch (error) {
+
+      console.log(error);
+
+
+      // If database update failed,
+      // don't leave the newly uploaded
+      // file sitting around.
+
+      if (req.file) {
+
+        fs.unlink(
+          req.file.path,
+          () => {}
+        );
+
+      }
+
+
+      res.status(500).send(
+        'Unable to update profile.'
+      );
+
+    }
+
+  }
+);
+
+
+
 app.get('/logout', (req, res) => {
   req.session.destroy(() => {
     res.render('pages/home', { user: null, message: 'Logged out.' });
   });
 });
+
+
 
 // *****************************************************
 // <!-- OAuth (Google / GitHub) -->
@@ -298,7 +1075,7 @@ async function getJson(url, token) {
 function requireAuth(req, res, next) {
 
   if (!req.session.user) {
-    return res.redirect('/');
+    return res.redirect('/login');
   }
 
   next();
@@ -409,7 +1186,20 @@ async function createUser(req, res, { passwordHash = null, identity = null, fall
     return req.session.save(() =>
       res.render('pages/home', { user: req.session.user, message: `Welcome, ${username}! Your profile is set up.` }));
   }
-  res.render('pages/home', { message: `Account created! Welcome, ${username}. You can log in now.` });
+  res.render('pages/login', {
+    ...loginViewData({ username }),
+    message: `Account created! Welcome, ${username}. Log in to get started.`,
+  });
+}
+
+function loginViewData(form = {}, message) {
+  return {
+    form,
+    message,
+    error: Boolean(message),
+    googleEnabled: isConfigured(OAUTH_PROVIDERS.google),
+    githubEnabled: isConfigured(OAUTH_PROVIDERS.github),
+  };
 }
 
 function registerViewData(form = {}, message, pending) {
