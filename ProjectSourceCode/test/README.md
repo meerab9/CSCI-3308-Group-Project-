@@ -126,6 +126,15 @@ request that doesn't exist → `404`; removing a connection blocks messaging
 both ways, hides the chat, keeps the messages, and lets either person
 request again; removing a pending or nonexistent connection → `404`.
 
+### Matching tests — `test/matches.spec.js`
+
+`GET /api/matches/data` returns `{ me, candidates }`, the matching
+algorithm's input. `GET /api/matches` returns `{ matches: [...] }`, each with
+a `score` (`null` until the algorithm is written). Both need a session (`401`).
+
+Checks: no session → `401`; every datapoint is returned and no passwords are;
+yourself and existing connections are excluded; matches carry a `score`.
+
 ### Cleanup
 
 The registration tests delete their own test usernames in `beforeEach`

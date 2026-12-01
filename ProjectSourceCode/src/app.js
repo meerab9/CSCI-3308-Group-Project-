@@ -150,6 +150,9 @@ app.use('/api', require('./routes/connections'));
 // JSON API for Discover profiles.
 app.use('/api', require('./routes/discover'));
 
+// JSON API for matching (algorithm input + ranked results) — see routes/matches.js.
+app.use('/api', require('./routes/matches'));
+
 // JSON API for messaging (conversations, threads, sending) — see routes/messages.js.
 app.use('/api', require('./routes/messages'));
 
