@@ -63,8 +63,15 @@ router.post('/auth/register', async (req, res) => {
 // POST /api/auth/login  { username, password }
 router.post('/auth/login', async (req, res) => {
   const { username, password } = req.body || {};
-  const user = await db.oneOrNone('SELECT username, password FROM users WHERE username = $1;', [username]);
-  const match = user && user.password && (await bcrypt.compare(password || '', user.password));
+  let user;
+  let match;
+  try {
+    user = await db.oneOrNone('SELECT username, password FROM users WHERE username = $1;', [username]);
+    match = user && user.password && (await bcrypt.compare(password || '', user.password));
+  } catch (err) {
+    console.log(err);
+    return res.status(500).json({ error: 'Something went wrong logging in. Please try again.' });
+  }
 
   if (!match) return res.status(401).json({ error: 'Incorrect username or password.' });
 
@@ -85,11 +92,16 @@ router.get('/auth/me', (req, res) => {
 
 // GET /api/users/:username  (public profile — no password hash)
 router.get('/users/:username', async (req, res) => {
-  const user = await db.oneOrNone(`SELECT ${PUBLIC_FIELDS} FROM users WHERE username = $1;`, [req.params.username]);
-  if (!user) return res.status(404).json({ error: 'User not found.' });
+  try {
+    const user = await db.oneOrNone(`SELECT ${PUBLIC_FIELDS} FROM users WHERE username = $1;`, [req.params.username]);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
 
-  const prompts = await db.any('SELECT prompt, answer FROM user_prompts WHERE username = $1;', [req.params.username]);
-  res.json({ ...user, prompts });
+    const prompts = await db.any('SELECT prompt, answer FROM user_prompts WHERE username = $1;', [req.params.username]);
+    res.json({ ...user, prompts });
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ error: 'Could not load this profile.' });
+  }
 });
 
 module.exports = router;
