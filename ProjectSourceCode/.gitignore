@@ -3,3 +3,5 @@ node_modules/
 .env.test
 src/uploads/*
 !src/uploads/.gitkeep
+# Contains the Render database URL
+init_db.sh
