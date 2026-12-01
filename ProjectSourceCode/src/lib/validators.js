@@ -25,4 +25,19 @@ function trimOrNull(value) {
   return v ? v : null;
 }
 
-module.exports = { isValidUsername, isValidPassword, normalizeGithub, trimOrNull };
+// A link users can click (e.g. a project URL). Only http(s) is kept, so a
+// "javascript:" or "data:" link can never run code on someone's profile.
+// "github.com/me/app" gets https:// added. Returns '' for anything else.
+function safeLinkUrl(value) {
+  let v = (value || '').trim();
+  if (!v) return '';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = 'https://' + v;
+  try {
+    const url = new URL(v);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+module.exports = { isValidUsername, isValidPassword, normalizeGithub, trimOrNull, safeLinkUrl };
