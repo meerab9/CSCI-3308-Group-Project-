@@ -4,9 +4,11 @@
       <i class="bi bi-git"></i> GitMatch
     </a>
 
-    <div class="d-flex gap-2 align-items-center">
+    <!-- Wraps to a second row on narrow phones instead of squeezing the buttons;
+         "Signed in as" is hidden below 576px to save room. -->
+    <div class="d-flex flex-wrap gap-2 align-items-center justify-content-end text-nowrap">
       {{#if user}}
-        <span class="navbar-text text-light small">
+        <span class="navbar-text text-light small d-none d-sm-inline">
           Signed in as <strong>{{user.username}}</strong>
         </span>
 

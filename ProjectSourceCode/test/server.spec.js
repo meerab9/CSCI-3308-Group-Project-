@@ -128,10 +128,10 @@ describe('Login page (/login)', () => {
     expect(res.text).to.include('action="/login"');
   });
 
-  it('logs in with the right password and redirects home', async () => {
+  it('logs in with the right password and redirects to Discover', async () => {
     const res = await chai.request(app).post('/login').type('form').redirects(0).send(user);
     expect(res).to.have.status(302);
-    expect(res).to.redirectTo('/');
+    expect(res).to.redirectTo('/discover');
   });
 
   it('rejects a wrong password with 401 and an error message', async () => {

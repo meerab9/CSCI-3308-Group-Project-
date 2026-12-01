@@ -14,7 +14,7 @@ const multer = require('multer');
 const crypto = require('crypto');
 const { db } = require('./db');
 const { ensureMessageSchema } = require('./lib/messageSchema');
-const { isValidUsername, isValidPassword, normalizeGithub, trimOrNull } = require('./lib/validators');
+const { isValidUsername, isValidPassword, normalizeGithub, trimOrNull, safeLinkUrl } = require('./lib/validators');
 const validateRegistration = require('./validateRegistration');
 
 // *****************************************************
@@ -175,9 +175,16 @@ app.get('/login', (req, res) => {
 app.post('/login', async (req, res) => {
   const username = (req.body.username || '').trim();
   const password = req.body.password || '';
-  const user = await db.oneOrNone('SELECT username, password FROM users WHERE username = $1;', [username]);
-  // OAuth-only accounts have no password hash, so they can't log in this way.
-  const match = user && user.password && (await bcrypt.compare(password, user.password));
+  let user;
+  let match;
+  try {
+    user = await db.oneOrNone('SELECT username, password FROM users WHERE username = $1;', [username]);
+    // OAuth-only accounts have no password hash, so they can't log in this way.
+    match = user && user.password && (await bcrypt.compare(password, user.password));
+  } catch (err) {
+    console.log(err);
+    return res.status(500).render('pages/login', loginViewData({ username }, 'Something went wrong logging in. Please try again.'));
+  }
   if (!match) {
     return res.status(401).render('pages/login', loginViewData({ username }, 'Incorrect username or password.'));
   }
@@ -232,8 +239,13 @@ app.post('/register', withUpload, async (req, res) => {
   if (!validateRegistration(form)) {
     return failRegister(req, res, 'Invalid registration input.');
   }
-  const hash = await bcrypt.hash(password, 10);
-  await createUser(req, res, { passwordHash: hash });
+  try {
+    const hash = await bcrypt.hash(password, 10);
+    await createUser(req, res, { passwordHash: hash });
+  } catch (err) {
+    console.log(err);
+    if (!res.headersSent) failRegister(req, res, 'Something went wrong creating your account. Please try again.', 500);
+  }
 });
 
 // Finish signing up after a first-time Google/GitHub login.
@@ -249,7 +261,12 @@ app.post('/register/complete', withUpload, async (req, res) => {
     if (req.file) fs.unlink(req.file.path, () => {});
     return res.redirect('/register');
   }
-  await createUser(req, res, { identity: pending, fallbackPicture: pending.avatarUrl });
+  try {
+    await createUser(req, res, { identity: pending, fallbackPicture: pending.avatarUrl });
+  } catch (err) {
+    console.log(err);
+    if (!res.headersSent) failRegister(req, res, 'Something went wrong creating your account. Please try again.', 500);
+  }
 });
 
 //Jessica's routes for profile pages
@@ -586,7 +603,7 @@ const projects = projectNames
   .map((name, index) => ({
     project_name: (name || '').trim(),
     description: (projectDescriptions[index] || '').trim(),
-    project_url: (projectUrls[index] || '').trim(),
+    project_url: safeLinkUrl(projectUrls[index]),
     technologies: (projectTechnologies[index] || '')
       .split(',')
       .map(technology => technology.trim())

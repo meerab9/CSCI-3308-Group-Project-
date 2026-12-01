@@ -1,27 +1,50 @@
 services:
   db:
     image: postgres:14
-    env_file: .env
+    # .env is optional: without one, the defaults below are used.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pwd}
+      POSTGRES_DB: ${POSTGRES_DB:-users_db}
     expose:
       - '5432'
     volumes:
       - group-project:/var/lib/postgresql/data
       - ./src/init_data:/docker-entrypoint-initdb.d
+    # "Ready" only once the real server accepts TCP connections (-h localhost),
+    # i.e. after the init_data scripts have finished on a brand-new volume.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h localhost -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 5s
+      retries: 30
   web:
     image: node:lts
     user: 'node'
     working_dir: /repository
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
-      - NODE_ENV=development
+      NODE_ENV: development
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pwd}
+      POSTGRES_DB: ${POSTGRES_DB:-users_db}
+      SESSION_SECRET: ${SESSION_SECRET:-change me}
+    # Wait for the database to be ready instead of starting at the same time.
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     ports:
       - '3000:3000'
     volumes:
       - ./:/repository
-    command: 'npm start'
+    # "npm run dev" polls for file changes. On Windows and Mac, Docker doesn't
+    # pass file-change events into the container, so plain nodemon (npm start)
+    # never restarts after you edit a file. Render still uses npm start.
+    command: sh -c 'npm install && npm run dev'
 volumes:
   group-project:
-
-  

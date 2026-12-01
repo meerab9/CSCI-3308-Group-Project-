@@ -51,6 +51,13 @@ in `src/app.js` and `POST /api/auth/register` in `src/routes/api.js`) run
 right before hashing the password and inserting the row — see the "Final
 isolated-function gate" comment in each.
 
+### Unit test — `test/links.spec.js`
+
+Calls `safeLinkUrl` from `src/lib/validators.js`, which cleans project URLs
+before they're saved. Normal `http`/`https` links are kept, a missing scheme
+gets `https://`, and `javascript:`, `data:` and other non-web links are
+dropped so they can never run code when someone clicks "View Project".
+
 ### API integration tests — `test/server.spec.js`
 
 **Registration contract we're testing** (`POST /api/auth/register`, not
