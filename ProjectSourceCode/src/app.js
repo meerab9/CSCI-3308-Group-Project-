@@ -14,7 +14,7 @@ const multer = require('multer');
 const crypto = require('crypto');
 const { db } = require('./db');
 const { ensureMessageSchema } = require('./lib/messageSchema');
-const { isValidUsername, isValidPassword, normalizeGithub, trimOrNull } = require('./lib/validators');
+const { isValidUsername, isValidPassword, normalizeGithub, trimOrNull, safeLinkUrl } = require('./lib/validators');
 const validateRegistration = require('./validateRegistration');
 
 // *****************************************************
@@ -603,7 +603,7 @@ const projects = projectNames
   .map((name, index) => ({
     project_name: (name || '').trim(),
     description: (projectDescriptions[index] || '').trim(),
-    project_url: (projectUrls[index] || '').trim(),
+    project_url: safeLinkUrl(projectUrls[index]),
     technologies: (projectTechnologies[index] || '')
       .split(',')
       .map(technology => technology.trim())

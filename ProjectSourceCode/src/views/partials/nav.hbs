@@ -1,10 +1,12 @@
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
   <div class="container-fluid">
     <a class="navbar-brand fw-bold" href="/"><i class="bi bi-git"></i> GitMatch</a>
-    <div class="d-flex gap-2 align-items-center">
+    <!-- Wraps to a second row on narrow phones instead of squeezing the buttons;
+         "Signed in as" is hidden below 576px to save room. -->
+    <div class="d-flex flex-wrap gap-2 align-items-center justify-content-end text-nowrap">
       {{#if user}}
-      <span class="navbar-text text-light small">Signed in as <strong>{{user.username}}</strong></span>
-	<a class="btn btn-outline-light btn-sm" href="/discover">Discover</a>
+      <span class="navbar-text text-light small d-none d-sm-inline">Signed in as <strong>{{user.username}}</strong></span>
+      <a class="btn btn-outline-light btn-sm" href="/discover">Discover</a>
       <a class="btn btn-outline-light btn-sm position-relative" href="/messages">
         Messages
         {{#if messagesBadge}}

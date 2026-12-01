@@ -68,28 +68,33 @@
       <hr>
 
 
+      {{#if user.school}}
       <p>
         <strong>School:</strong>
         {{user.school}}
       </p>
+      {{/if}}
 
-
+      {{#if user.github}}
       <p>
         <strong>GitHub:</strong>
         {{user.github}}
       </p>
+      {{/if}}
 
-
+      {{#if user.cs_interests}}
       <p>
         <strong>Computer Science Interests:</strong>
         {{user.cs_interests}}
       </p>
+      {{/if}}
 
-
+      {{#if user.other_interests}}
       <p>
         <strong>Other Interests:</strong>
         {{user.other_interests}}
       </p>
+      {{/if}}
 
       {{#if user.skills.length}}
         <div class="mb-3">
@@ -112,48 +117,6 @@
           </div>
         </div>
       {{/if}}      
-
-{{#if projects.length}}
-  <hr>
-
-  <h4 class="mb-3">My Projects</h4>
-
-  {{#each projects}}
-    <div class="card mb-3">
-      <div class="card-body">
-
-        <h5 class="card-title">{{project_name}}</h5>
-
-        {{#if description}}
-          <p class="card-text">{{description}}</p>
-        {{/if}}
-
-        {{#if project_url}}
-          <a href="{{project_url}}"
-             target="_blank"
-             rel="noopener noreferrer"
-             class="btn btn-outline-primary btn-sm mb-3">
-            View Project
-          </a>
-        {{/if}}
-
-        {{#if technologies.length}}
-          <div>
-            <strong>Technologies:</strong>
-            <div class="d-flex flex-wrap gap-2 mt-2">
-              {{#each technologies}}
-                <span class="badge rounded-pill bg-info text-dark">
-                  {{this}}
-                </span>
-              {{/each}}
-            </div>
-          </div>
-        {{/if}}
-
-      </div>
-    </div>
-  {{/each}}
-{{/if}}
 
       <p>
         <strong>Looking For:</strong>
