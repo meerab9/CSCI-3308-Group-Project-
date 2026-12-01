@@ -3,8 +3,25 @@
 // running (and without binding to port 3000).
 
 const app = require('./app');
+const { ensureSchema } = require('./lib/schema');
 
 const port = process.env.PORT || 3000;
-app.listen(port, () => {
-  console.log(`Server listening on port ${port}`);
+
+// Safety net: Express 4 doesn't catch errors thrown inside async routes, and
+// Node shuts the whole server down on an unhandled promise rejection. Log it
+// instead, so one bad request can't take the site down for everyone.
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled error (server kept running):', err);
 });
+
+// Make sure every table and column exists before taking requests, so older or
+// empty local databases (and a fresh Render database) just work.
+ensureSchema()
+  .catch((err) => {
+    console.error('Could not update the database schema:', err.message || err);
+  })
+  .finally(() => {
+    app.listen(port, () => {
+      console.log(`Server listening on port ${port}`);
+    });
+  });

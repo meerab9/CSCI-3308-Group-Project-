@@ -37,13 +37,16 @@ https://git-match.onrender.com/discover
 ```bash
 git clone https://github.com/meerab9/CSCI-3308-Group-Project-.git
 cd CSCI-3308-Group-Project-/ProjectSourceCode
-cp .env.example .env      # skip if you already have a .env
+cp .env.example .env      # optional: only needed for Google/GitHub login or custom settings
 docker compose up
 ```
 
 Open <http://localhost:3000>. Stop with `Ctrl+C` or `docker compose down`.
+Run the `docker compose` commands from inside `ProjectSourceCode`.
 
-If tables are missing after pulling new changes, reset your local database with
+After pulling new changes, just run `docker compose up` again: the app adds any
+new tables or columns to your existing local database when it starts, so you
+keep your data. If something still looks broken, a full reset is
 `docker compose down -v` (this deletes your local data), then `docker compose up`.
 
 ## Matching Algorithm
