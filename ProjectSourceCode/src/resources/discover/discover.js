@@ -1,409 +1,314 @@
+// Matches page: loads ranked matches from /api/matches (scored in
+// src/lib/matching.js) and renders one card per person, best match first.
+// All user text is inserted with textContent, never innerHTML.
 
-// Discover page: load profiles from the database
-const profileFeed = document.getElementById("profileFeed");
+const matchList = document.getElementById("matchList");
+const matchedOn = document.getElementById("matchedOn");
 const emptyState = document.getElementById("emptyState");
+const modalEl = document.getElementById("connectionModal");
+const connectionModal = window.bootstrap ? new bootstrap.Modal(modalEl) : null;
 
-let profiles = [];
-let connectionModal = null;
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const LOOKING_FOR_LABELS = { study: "Study partner", friends: "Friends", both: "Study + friends" };
 
-// Initialize the existing Bootstrap modal
-if (window.bootstrap) {
-    connectionModal = new bootstrap.Modal(
-        document.getElementById("connectionModal")
-    );
+let activeFilter = "all";
+
+// ---------- small DOM helpers ----------
+
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
 }
 
-// Create an HTML element and safely insert text
-function createElement(tag, className, text) {
-    const element = document.createElement(tag);
-
-    if (className) {
-        element.className = className;
-    }
-
-    if (text !== undefined && text !== null) {
-        element.textContent = text;
-    }
-
-    return element;
+function icon(name) {
+    return el("i", `bi ${name}`);
 }
 
-// Create a Bootstrap icon
-function createIcon(iconName) {
-    const icon = document.createElement("i");
-    icon.className = `bi ${iconName}`;
-    return icon;
+function withIcon(tag, className, iconName, text) {
+    const node = el(tag, className);
+    node.append(icon(iconName), document.createTextNode(text));
+    return node;
 }
 
-// Create skill and interest tags
-function createTags(items, extraClass = "") {
-    const container = createElement("div", `profile-tags ${extraClass}`.trim());
+function githubLogin(value) {
+    const v = (value || "").trim().replace(/^https?:\/\/(www\.)?github\.com\//i, "").replace(/^@/, "").replace(/\/+$/, "");
+    return GITHUB_LOGIN.test(v) ? v : null;
+}
 
-    items.forEach(item => {
-        container.appendChild(createElement("span", "", item));
+function initials(name) {
+    return name.split(/[\s_.-]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
+}
+
+// ---------- card pieces ----------
+
+function avatar(match, displayName) {
+    const fallback = () => el("div", "match-avatar initials", initials(displayName));
+    const login = githubLogin(match.github);
+    const src = match.profile_picture || (login ? `https://github.com/${login}.png?size=144` : null);
+    if (!src) return fallback();
+
+    const img = el("img", "match-avatar");
+    img.src = src;
+    img.alt = "";
+    img.loading = "lazy";
+    img.addEventListener("error", () => img.replaceWith(fallback()), { once: true });
+    return img;
+}
+
+function scoreRing(score) {
+    const ring = el("div", "match-score");
+    ring.style.setProperty("--pct", score);
+    ring.setAttribute("role", "img");
+    ring.setAttribute("aria-label", `${score}% match`);
+    const label = el("span", "", `${score}%`);
+    label.appendChild(el("small", "", "match"));
+    ring.appendChild(label);
+    return ring;
+}
+
+// A labeled row of tags; tags that are shared with you are highlighted first.
+function tagRow(label, items, sharedItems = []) {
+    if (!items || !items.length) return null;
+    const shared = new Set(sharedItems.map(s => s.toLowerCase()));
+    const sorted = [...items].sort((a, b) => shared.has(b.toLowerCase()) - shared.has(a.toLowerCase()));
+
+    const row = el("div", "match-row");
+    row.appendChild(el("span", "match-row-label", label));
+    sorted.slice(0, 8).forEach(item => {
+        row.appendChild(el("span", `match-tag${shared.has(item.toLowerCase()) ? " shared" : ""}`, item));
     });
-
-    return container;
+    return row;
 }
 
-// Determine which existing filters a profile belongs to
-function getCategories(profile) {
-    const details = [
-        profile.major,
-        ...(profile.skills || []),
-        ...(profile.interests || []),
-        ...(profile.projects || []).flatMap(project => [
-            project.project_name,
-            project.description,
-            ...(project.technologies || [])
-        ])
-    ].filter(Boolean).join(" ").toLowerCase();
-
-    const categories = [];
-
-    if (/computer science|software|program|javascript|python|java|react|sql|web development/.test(details)) {
-        categories.push("software");
+function createMatchCard(match, rank) {
+    const name = match.full_name || match.username;
+    const card = el("article", "match-card");
+    card.dataset.username = match.username;
+    card.dataset.lookingFor = match.looking_for || "both";
+    if (rank === 0 && match.score > 0) {
+        card.classList.add("top-match");
+        card.appendChild(el("span", "top-badge", "Top match"));
     }
 
-    if (/artificial intelligence|\bai\b|machine learning|data science/.test(details)) {
-        categories.push("ai");
+    // Header row: avatar | name + meta | score
+    card.appendChild(avatar(match, name));
+
+    const main = el("div", "match-main");
+    main.appendChild(el("h2", "match-name", name));
+    const meta = el("div", "match-meta");
+    meta.appendChild(el("span", "", `@${match.username}`));
+    const school = [match.school, match.major].filter(Boolean).join(" · ");
+    if (school) meta.appendChild(withIcon("span", "", "bi-mortarboard", school));
+    if (match.location && match.location !== match.school) {
+        meta.appendChild(withIcon("span", "", "bi-geo-alt", match.location));
+    }
+    const login = githubLogin(match.github);
+    if (login) {
+        const link = withIcon("a", "", "bi-github", login);
+        link.href = `https://github.com/${login}`;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        meta.appendChild(link);
+    }
+    meta.appendChild(el("span", "looking-pill", LOOKING_FOR_LABELS[match.looking_for] || LOOKING_FOR_LABELS.both));
+    main.appendChild(meta);
+    if (match.bio) main.appendChild(el("p", "match-bio", match.bio));
+    card.appendChild(main);
+
+    card.appendChild(scoreRing(match.score || 0));
+
+    // Details: why you match, then their tags.
+    const details = el("div", "match-details");
+    if (match.reasons && match.reasons.length) {
+        const reasons = el("ul", "match-reasons");
+        match.reasons.slice(0, 4).forEach(reason => reasons.appendChild(withIcon("li", "", "bi-check2", reason)));
+        details.appendChild(reasons);
     }
 
-    if (/robot|hardware|embedded|arduino|c\+\+|electrical/.test(details)) {
-        categories.push("hardware");
-    }
+    const shared = match.shared || { tech: [], interests: [] };
+    const techTags = [...(match.skills || []), ...(match.projects || []).flatMap(p => p.technologies || [])];
+    const interestTags = [...(match.interests || []), ...(match.cs_interests || []), ...(match.other_interests || [])];
+    [
+        tagRow("Skills", [...new Set(techTags)], shared.tech),
+        tagRow("Interests", [...new Set(interestTags)], shared.interests),
+        tagRow("GitHub", match.github_languages, shared.tech),
+    ].forEach(row => row && details.appendChild(row));
 
-    if (/design|figma|ui\/ux|user experience|accessibility/.test(details)) {
-        categories.push("design");
-    }
-
-    return categories;
-}
-
-// Build one profile card from a database profile
-function createProfileCard(profile, index) {
-    const card = createElement("article", "profile-card");
-
-    card.dataset.username = profile.username;
-    card.dataset.category = getCategories(profile).join(" ");
-
-    const image = createElement(
-        "div",
-        `profile-image profile-${["one", "two", "three", "four"][index % 4]}`
-    );
-
-    const label = createElement("span", "profile-label");
-    label.appendChild(createIcon("bi-code-slash"));
-    label.appendChild(document.createTextNode(" Student Developer"));
-    image.appendChild(label);
-
-    const content = createElement("div", "profile-content");
-
-    // Profile heading
-    const header = createElement("div", "profile-header");
-    const headingContainer = document.createElement("div");
-
-    headingContainer.appendChild(
-        createElement("h2", "", profile.full_name || profile.username)
-    );
-
-    headingContainer.appendChild(
-        createElement("p", "username", `@${profile.username}`)
-    );
-
-    header.appendChild(headingContainer);
-    content.appendChild(header);
-
-    // Bio
-    content.appendChild(
-        createElement(
-            "p",
-            "profile-bio",
-            profile.bio || "This user hasn't added a bio yet."
-        )
-    );
-
-    // Location and major
-    const details = createElement("div", "profile-details");
-
-    const location = document.createElement("span");
-    location.appendChild(createIcon("bi-geo-alt"));
-    location.appendChild(
-        document.createTextNode(` ${profile.location || "Location not provided"}`)
-    );
-
-    const major = document.createElement("span");
-    major.appendChild(createIcon("bi-mortarboard"));
-    major.appendChild(
-        document.createTextNode(` ${profile.major || "Major not provided"}`)
-    );
-
-    details.append(location, major);
-    content.appendChild(details);
-
-    // Skills
-    const skillsSection = createElement("div", "profile-section");
-    skillsSection.appendChild(createElement("h6", "", "Skills"));
-    skillsSection.appendChild(createTags(profile.skills || []));
-    content.appendChild(skillsSection);
-
-    // Interests
-    const interestsSection = createElement("div", "profile-section");
-    interestsSection.appendChild(createElement("h6", "", "Interests"));
-    interestsSection.appendChild(
-        createTags(profile.interests || [], "interests")
-    );
-    content.appendChild(interestsSection);
-
-    // Projects
-    const project = profile.projects && profile.projects[0];
-
-    const projectPreview = createElement("div", "project-preview");
-    const projectHeading = createElement("h6");
-
-    projectHeading.appendChild(createIcon("bi-folder2-open"));
-    projectHeading.appendChild(document.createTextNode(" Current Project"));
-
-    projectPreview.appendChild(projectHeading);
-
+    const project = match.projects && match.projects[0];
     if (project) {
-        projectPreview.appendChild(
-            createElement("strong", "", project.project_name)
-        );
-
-        projectPreview.appendChild(
-            createElement(
-                "p",
-                "",
-                project.description || "No project description provided."
-            )
-        );
-
-        if (project.technologies && project.technologies.length > 0) {
-            projectPreview.appendChild(
-                createElement(
-                    "p",
-                    "",
-                    `Technologies: ${project.technologies.join(", ")}`
-                )
-            );
-        }
-    } else {
-        projectPreview.appendChild(
-            createElement("p", "", "No projects added yet.")
-        );
+        const p = el("p", "match-project");
+        p.append(icon("bi-folder2-open"), document.createTextNode(" Building "), el("strong", "", project.project_name));
+        if (project.description) p.appendChild(document.createTextNode(` — ${project.description}`));
+        details.appendChild(p);
     }
+    if (details.childElementCount) card.appendChild(details);
 
-    content.appendChild(projectPreview);
+    // Actions
+    const actions = el("div", "match-actions");
+    const pass = withIcon("button", "btn btn-outline-secondary pass-btn", "bi-x-lg", " Pass");
+    pass.type = "button";
+    const connect = withIcon("button", "btn btn-brand connect-btn", "bi-person-plus", " Connect");
+    connect.type = "button";
+    actions.append(pass, connect);
+    card.appendChild(actions);
 
-    // Connect and Pass buttons
-    const actions = createElement("div", "profile-actions");
-
-    const passButton = createElement("button", "pass-btn");
-    passButton.type = "button";
-    passButton.appendChild(createIcon("bi-x-lg"));
-    passButton.appendChild(document.createTextNode(" Pass"));
-
-    const connectButton = createElement("button", "connect-btn");
-    connectButton.type = "button";
-    connectButton.appendChild(createIcon("bi-person-plus"));
-    connectButton.appendChild(document.createTextNode(" Connect"));
-
-    actions.append(passButton, connectButton);
-    content.appendChild(actions);
-
-    card.append(image, content);
-
-    // Mobile swipe functionality
     addSwipeListeners(card);
-
     return card;
 }
 
-// Display all retrieved profiles
-function renderProfiles() {
-    profileFeed.replaceChildren();
+// ---------- "matched on" strip ----------
 
-    profiles.forEach((profile, index) => {
-        profileFeed.appendChild(createProfileCard(profile, index));
-    });
+function renderMatchedOn(me) {
+    if (!me) return;
+    matchedOn.replaceChildren();
 
-    applyCurrentFilter();
-}
-
-// Load profiles from Express API
-async function loadProfiles() {
-    try {
-        const response = await fetch("/api/discover");
-
-        if (!response.ok) {
-            throw new Error(`Unable to load profiles (${response.status})`);
-        }
-
-        profiles = await response.json();
-
-        renderProfiles();
-
-    } catch (error) {
-        console.error("Discover loading error:", error);
-
-        emptyState.hidden = false;
-        emptyState.querySelector("h3").textContent = "Unable to load profiles";
-        emptyState.querySelector("p").textContent =
-            "Please refresh the page and try again.";
+    const part = (iconName, strong, rest) => {
+        const span = el("span");
+        span.append(icon(iconName), el("strong", "", strong), document.createTextNode(rest));
+        return span;
+    };
+    matchedOn.appendChild(el("span", "", "Matching on"));
+    matchedOn.appendChild(part("bi-tools", String(me.tech_count), ` skill${me.tech_count === 1 ? "" : "s"} & tech`));
+    matchedOn.appendChild(part("bi-heart", String(me.interest_count), ` interest${me.interest_count === 1 ? "" : "s"}`));
+    if (me.github_connected) {
+        matchedOn.appendChild(part("bi-github", "GitHub", me.github_languages.length ? `: ${me.github_languages.join(", ")}` : ""));
     }
-}
 
-// Update empty state based on visible profiles
-function checkEmptyState() {
-    const visibleProfiles = [
-        ...document.querySelectorAll(".profile-card")
-    ].filter(card => card.style.display !== "none");
-
-    emptyState.hidden = visibleProfiles.length > 0;
-
-    if (visibleProfiles.length === 0) {
-        emptyState.querySelector("h3").textContent = "No more profiles";
-        emptyState.querySelector("p").textContent =
-            "Check back later for more people to connect with.";
+    let tip = null;
+    if (!me.github_has_username) tip = "Add your GitHub username";
+    else if (me.tech_count + me.interest_count < 4) tip = "Add more skills & interests";
+    if (tip) {
+        const wrap = el("span", "tip");
+        const link = el("a", "", `${tip} for better matches →`);
+        link.href = "/profile/edit";
+        wrap.appendChild(link);
+        matchedOn.appendChild(wrap);
     }
+    matchedOn.hidden = false;
 }
 
-// Apply the selected category filter
-function applyCurrentFilter() {
-    const activeFilter = document.querySelector(".filter-btn.active");
-    const selectedFilter = activeFilter
-        ? activeFilter.dataset.filter
-        : "all";
+// ---------- filtering + empty state ----------
 
-    document.querySelectorAll(".profile-card").forEach(card => {
-        const categories = card.dataset.category.split(" ");
+function cards() {
+    return [...matchList.querySelectorAll(".match-card:not(.skeleton)")];
+}
 
-        card.style.display =
-            selectedFilter === "all" ||
-            categories.includes(selectedFilter)
-                ? "block"
-                : "none";
+function applyFilter() {
+    cards().forEach(card => {
+        const lf = card.dataset.lookingFor;
+        card.hidden = !(activeFilter === "all" || lf === activeFilter || lf === "both");
     });
-
-    checkEmptyState();
+    updateEmptyState();
 }
 
-// Filter button functionality
-document.querySelectorAll(".filter-btn").forEach(button => {
+function updateEmptyState(title, body) {
+    const anyVisible = cards().some(card => !card.hidden);
+    emptyState.hidden = anyVisible;
+    if (anyVisible) return;
+    emptyState.querySelector("h3").textContent = title || (activeFilter === "all" ? "No more matches" : "No matches for this filter");
+    emptyState.querySelector("p").textContent = body || "You've seen everyone for now. Check back as more people join.";
+}
+
+document.querySelectorAll(".match-filter").forEach(button => {
     button.addEventListener("click", () => {
-        document.querySelectorAll(".filter-btn").forEach(btn => {
-            btn.classList.remove("active");
-        });
-
-        button.classList.add("active");
-        applyCurrentFilter();
+        document.querySelectorAll(".match-filter").forEach(b => b.classList.toggle("active", b === button));
+        activeFilter = button.dataset.filter;
+        applyFilter();
     });
 });
 
-// Connect with a user (UI only for now)
+// ---------- loading ----------
 
-async function handleConnect(button) {
-    const card = button.closest(".profile-card");
-    if (!card) return;
-
-    const username = card.dataset.username;
-    const name = card.querySelector("h2").textContent;
-
-    // Prevent multiple requests while one is processing.
-    button.disabled = true;
-    button.textContent = " Sending...";
-
+async function loadMatches() {
     try {
-        const response = await fetch(
-            `/api/connections/${encodeURIComponent(username)}`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                }
-            }
-        );
-
+        const response = await fetch("/api/matches");
+        if (!response.ok) throw new Error(`Unable to load matches (${response.status})`);
         const data = await response.json();
 
-        if (!response.ok) {
-            throw new Error(data.error || "Unable to send connection request.");
-        }
+        renderMatchedOn(data.me);
+        matchList.replaceChildren(...data.matches.map(createMatchCard));
+        applyFilter();
+    } catch (error) {
+        console.error("Matches loading error:", error);
+        matchList.replaceChildren();
+        updateEmptyState("Couldn't load your matches", "Please refresh the page and try again.");
+    }
+}
 
-        // Show successful confirmation.
-        document.getElementById("connectionMessage").textContent =
-            `Your connection request to ${name} has been sent!`;
+// ---------- connect / pass ----------
 
-        if (connectionModal) {
-            connectionModal.show();
-        }
-
-        // Remove the card only after the request succeeds.
+function removeCard(card, direction) {
+    card.style.setProperty("--leave-x", direction === "right" ? "40px" : "-40px");
+    card.classList.add("leaving");
+    setTimeout(() => {
         card.remove();
-        checkEmptyState();
+        updateEmptyState();
+    }, 250);
+}
 
+async function handleConnect(button) {
+    const card = button.closest(".match-card");
+    if (!card || button.disabled) return;
+    const username = card.dataset.username;
+    const name = card.querySelector(".match-name").textContent;
+
+    button.disabled = true;
+    button.textContent = "Sending…";
+
+    try {
+        const response = await fetch(`/api/connections/${encodeURIComponent(username)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to send connection request.");
+
+        const accepted = data.status === "accepted";
+        document.getElementById("connectionTitle").textContent = accepted ? "It's a match!" : "Request sent!";
+        document.getElementById("connectionMessage").textContent = accepted
+            ? `${name} already wanted to connect with you. Say hi in Messages!`
+            : `We'll let ${name} know you want to connect.`;
+        if (connectionModal) connectionModal.show();
+
+        removeCard(card, "right");
     } catch (error) {
         console.error("Connection request error:", error);
-
         alert(error.message);
-
         button.disabled = false;
-        button.innerHTML = '<i class="bi bi-person-plus"></i> Connect';
+        button.replaceChildren(icon("bi-person-plus"), document.createTextNode(" Connect"));
     }
 }
 
-
-
-// Pass on a user (UI only for now)
 function handlePass(button) {
-    const card = button.closest(".profile-card");
-
-    card.remove();
-    checkEmptyState();
+    const card = button.closest(".match-card");
+    if (card) removeCard(card, "left");
 }
 
-// Handle clicks on dynamically generated buttons
-profileFeed.addEventListener("click", event => {
-    const connectButton = event.target.closest(".connect-btn");
-    const passButton = event.target.closest(".pass-btn");
-
-    if (connectButton) {
-        handleConnect(connectButton);
-    } else if (passButton) {
-        handlePass(passButton);
-    }
+matchList.addEventListener("click", event => {
+    const connect = event.target.closest(".connect-btn");
+    const pass = event.target.closest(".pass-btn");
+    if (connect) handleConnect(connect);
+    else if (pass) handlePass(pass);
 });
 
-// Touch swipe functionality
+// Swipe right to connect, left to pass (phones).
 function addSwipeListeners(card) {
     let startX = 0;
     let startY = 0;
-
     card.addEventListener("touchstart", event => {
         startX = event.changedTouches[0].screenX;
         startY = event.changedTouches[0].screenY;
     }, { passive: true });
-
     card.addEventListener("touchend", event => {
-        const endX = event.changedTouches[0].screenX;
-        const endY = event.changedTouches[0].screenY;
-
-        const differenceX = endX - startX;
-        const differenceY = endY - startY;
-
-        if (
-            Math.abs(differenceX) > 100 &&
-            Math.abs(differenceX) > Math.abs(differenceY)
-        ) {
-            if (differenceX > 0) {
-                handleConnect(card.querySelector(".connect-btn"));
-            } else {
-                handlePass(card.querySelector(".pass-btn"));
-            }
+        const dx = event.changedTouches[0].screenX - startX;
+        const dy = event.changedTouches[0].screenY - startY;
+        if (Math.abs(dx) > 100 && Math.abs(dx) > Math.abs(dy)) {
+            if (dx > 0) handleConnect(card.querySelector(".connect-btn"));
+            else handlePass(card.querySelector(".pass-btn"));
         }
     });
 }
 
-// Start loading profiles
-loadProfiles();
+loadMatches();

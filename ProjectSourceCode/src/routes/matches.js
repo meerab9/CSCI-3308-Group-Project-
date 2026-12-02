@@ -1,11 +1,13 @@
 // JSON API for matching. Mounted at /api in app.js:
 //
-//   GET /api/matches        candidates, best match first (unranked until
-//                           rankMatches in lib/matching.js is implemented)
-//   GET /api/matches/data   the algorithm's raw input: { me, candidates }
+//   GET /api/matches        { me, matches }: candidates scored by
+//                           rankMatches (lib/matching.js), best match first,
+//                           and a summary of what "me" was matched on
+//   GET /api/matches/data   the algorithm's raw profile input: { me, candidates }
 
 const express = require('express');
-const { getMatchProfile, getMatchCandidates, rankMatches } = require('../lib/matching');
+const { getMatchProfile, getMatchCandidates, rankMatches, matchInputs } = require('../lib/matching');
+const { getGithubStats } = require('../lib/github');
 
 const router = express.Router();
 
@@ -32,7 +34,21 @@ async function loadMatchData(req, res) {
 
 router.get('/matches', requireLogin, async (req, res) => {
   const data = await loadMatchData(req, res);
-  if (data) res.json({ matches: rankMatches(data.me, data.candidates) });
+  if (!data) return;
+  const { me, candidates } = data;
+
+  // GitHub is a bonus signal: if it can't be reached, match on profiles alone.
+  let githubStats = new Map();
+  try {
+    githubStats = await getGithubStats([me, ...candidates].map(u => u.github).filter(Boolean));
+  } catch (err) {
+    console.warn('Matches: GitHub data unavailable:', err.message);
+  }
+
+  res.json({
+    me: matchInputs(me, githubStats),
+    matches: rankMatches(me, candidates, githubStats),
+  });
 });
 
 router.get('/matches/data', requireLogin, async (req, res) => {

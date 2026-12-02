@@ -3,6 +3,7 @@ const chaiHttp = require('chai-http');
 const app = require('../src/app');
 const { db } = require('../src/db');
 const { randomUUID } = require('node:crypto');
+const { rankMatches } = require('../src/lib/matching');
 
 chai.use(chaiHttp);
 const { expect } = chai;
@@ -67,6 +68,7 @@ describe('Matching API', () => {
     expect(profile).to.deep.equal({
       username: other,
       full_name: null,
+      profile_picture: null,
       github: 'octocat',
       school: 'CU Boulder',
       major: 'CS',
@@ -90,9 +92,74 @@ describe('Matching API', () => {
     expect(names).to.not.include(connected);
   });
 
-  it('returns matches with a score', async () => {
+  it('returns matches with a score and reasons', async () => {
     const res = await agent.get('/api/matches');
     expect(res).to.have.status(200);
-    expect(res.body.matches.find(m => m.username === other)).to.have.property('score');
+    const match = res.body.matches.find(m => m.username === other);
+    expect(match.score).to.be.a('number').within(0, 100);
+    expect(match.reasons).to.be.an('array');
+    expect(res.body.me).to.include.keys('tech_count', 'interest_count', 'github_connected');
+  });
+});
+
+describe('Matching algorithm (rankMatches)', () => {
+  const user = (username, fields = {}) => ({
+    username, github: null, school: null, major: null, location: null, looking_for: 'both',
+    skills: [], interests: [], cs_interests: [], other_interests: [], projects: [], ...fields,
+  });
+  const me = user('me', { skills: ['Python', 'React'], cs_interests: ['AI'], school: 'CU Boulder', looking_for: 'study' });
+
+  it('ranks people with more in common higher', () => {
+    const ranked = rankMatches(me, [
+      user('stranger', { skills: ['Haskell'], interests: ['Knitting'] }),
+      user('twin', { skills: ['python', 'React'], cs_interests: ['ai'], school: 'CU Boulder' }),
+      user('partial', { skills: ['Python'] }),
+    ]);
+    expect(ranked.map(m => m.username)).to.deep.equal(['twin', 'partial', 'stranger']);
+    expect(ranked[0].score).to.be.greaterThan(80);
+    expect(ranked[2].score).to.equal(0);
+  });
+
+  it('explains why two people matched', () => {
+    const [match] = rankMatches(me, [user('twin', { skills: ['Python'], school: 'CU Boulder' })]);
+    expect(match.reasons).to.include('You both use Python');
+    expect(match.reasons).to.include('Both at CU Boulder');
+    expect(match.shared.tech).to.deep.equal(['Python']);
+  });
+
+  it('treats aliases like JS and JavaScript as the same skill', () => {
+    const [match] = rankMatches(user('a', { skills: ['JS'] }), [user('b', { skills: ['javascript'] })]);
+    expect(match.shared.tech).to.have.length(1);
+  });
+
+  it('marks down study-only vs friends-only', () => {
+    const shared = { skills: ['Python', 'React'], cs_interests: ['AI'] };
+    const ranked = rankMatches(me, [
+      user('friends_only', { ...shared, looking_for: 'friends' }),
+      user('study_too', { ...shared, looking_for: 'study' }),
+    ]);
+    expect(ranked[0].username).to.equal('study_too');
+    expect(ranked[1].score).to.be.lessThan(ranked[0].score);
+  });
+
+  it('uses GitHub languages when both users have them', () => {
+    const gh = new Map([
+      ['me_gh', { languages: { Rust: 5, Go: 2 }, topics: [] }],
+      ['rusty', { languages: { Rust: 7 }, topics: [] }],
+      ['webby', { languages: { PHP: 4 }, topics: [] }],
+    ]);
+    const ranked = rankMatches(user('me', { github: 'me_gh' }), [
+      user('webdev', { github: 'webby' }),
+      user('rustacean', { github: 'rusty' }),
+    ], gh);
+    expect(ranked[0].username).to.equal('rustacean');
+    expect(ranked[0].github_languages).to.deep.equal(['Rust']);
+    expect(ranked[0].breakdown.github).to.be.greaterThan(80);
+  });
+
+  it('gives an empty profile a score of 0 instead of crashing', () => {
+    const [match] = rankMatches(user('empty'), [user('also_empty')]);
+    expect(match.score).to.equal(0);
+    expect(match.reasons).to.deep.equal([]);
   });
 });
