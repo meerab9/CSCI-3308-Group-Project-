@@ -91,3 +91,17 @@ ON user_interests(interest_id);
 
 CREATE INDEX IF NOT EXISTS projects_username_idx
 ON projects(username);
+
+
+-- 8. Cached public GitHub data used by the matching algorithm
+-- (src/lib/github.js). One row per GitHub login, refreshed at most once a day
+-- so Matches stays fast and under GitHub's API rate limit.
+
+CREATE TABLE IF NOT EXISTS github_stats (
+    login        VARCHAR(39) PRIMARY KEY,      -- lowercased GitHub username
+    found        BOOLEAN NOT NULL DEFAULT TRUE, -- FALSE = no such GitHub user
+    languages    JSONB NOT NULL DEFAULT '{}',   -- { "Python": 4, "JavaScript": 2 } repo counts
+    topics       JSONB NOT NULL DEFAULT '[]',   -- repo topics, e.g. ["machine-learning"]
+    repo_count   INTEGER NOT NULL DEFAULT 0,
+    fetched_at   TIMESTAMP NOT NULL DEFAULT NOW()
+);

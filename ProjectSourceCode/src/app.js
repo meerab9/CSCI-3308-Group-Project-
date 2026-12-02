@@ -156,10 +156,11 @@ app.use('/api', require('./routes/matches'));
 // JSON API for messaging (conversations, threads, sending) — see routes/messages.js.
 app.use('/api', require('./routes/messages'));
 
-// Discover page
-// Discover page
+// Matches page (the first page you see once signed in). The page itself is a
+// shell; resources/discover/discover.js loads ranked matches from /api/matches.
 app.get('/discover', requireAuth, (req, res) => {
-    res.render('pages/discover');
+  const message = req.query.welcome ? `Welcome, ${req.session.user.username}! Here are your best matches.` : undefined;
+  res.render('pages/discover', { message });
 });
 // Messaging page. The page itself is a shell; resources/js/messages.js loads
 // conversations and threads from the /api messaging routes.
@@ -193,6 +194,8 @@ app.post('/login', async (req, res) => {
 });
 
 app.get('/', (req, res) => {
+  // Signed-in users go straight to their matches.
+  if (req.session.user) return res.redirect('/discover');
   res.render('pages/home');
 });
 
@@ -1055,7 +1058,7 @@ app.get('/auth/:provider/callback', async (req, res) => {
     );
     if (existing) {
       req.session.user = { username: existing.username };
-      return req.session.save(() => res.redirect('/'));
+      return req.session.save(() => res.redirect('/discover'));
     }
 
     // New user -> finish profile on /register/complete.
@@ -1200,8 +1203,7 @@ async function createUser(req, res, { passwordHash = null, identity = null, fall
     // Social sign-up logs you straight in.
     delete req.session.pendingOAuth;
     req.session.user = { username };
-    return req.session.save(() =>
-      res.render('pages/home', { user: req.session.user, message: `Welcome, ${username}! Your profile is set up.` }));
+    return req.session.save(() => res.redirect('/discover?welcome=1'));
   }
   res.render('pages/login', {
     ...loginViewData({ username }),
