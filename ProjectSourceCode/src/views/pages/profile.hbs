@@ -4,6 +4,8 @@
 
     <div class="card-body p-4">
 
+      {{> message}}
+
       <div class="d-flex justify-content-between align-items-center mb-4">
 
         <h1 class="h3">
@@ -75,10 +77,22 @@
       </p>
       {{/if}}
 
-      {{#if user.github}}
-      <p>
+      <!-- GitHub: connected (verified) accounts can import repos as projects;
+           everyone else gets a Connect button. -->
+      {{#if githubLogin}}
+      <p class="profile-github">
         <strong>GitHub:</strong>
-        {{user.github}}
+        <a href="https://github.com/{{githubLogin}}" target="_blank" rel="noopener noreferrer">@{{githubLogin}}</a>
+        <span class="github-badge"><i class="bi bi-patch-check-fill"></i> Connected</span>
+        <a href="/github/import" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download"></i> Import projects</a>
+      </p>
+      {{else}}
+      <p class="profile-github">
+        <strong>GitHub:</strong>
+        {{#if user.github}}{{user.github}}{{else}}<span>Not added</span>{{/if}}
+        {{#if githubEnabled}}
+        <a href="/auth/github" class="btn btn-sm social-btn social-github"><i class="bi bi-github"></i> Connect with GitHub</a>
+        {{/if}}
       </p>
       {{/if}}
 

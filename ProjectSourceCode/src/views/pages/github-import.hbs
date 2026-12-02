@@ -1,0 +1,93 @@
+<link rel="stylesheet" href="/resources/css/github-import.css">
+
+<!-- Import from GitHub (routes/githubImport.js): pick repos to add to your
+     profile as projects. -->
+<div class="import-page">
+  {{> message}}
+
+  <header class="import-heading">
+    <img class="import-avatar" src="https://github.com/{{login}}.png?size=128" alt="">
+    <div>
+      {{#if welcome}}<span class="import-eyebrow">Last step</span>{{/if}}
+      <h1>{{#if welcome}}Add your projects{{else}}Import from GitHub{{/if}}</h1>
+      <p>
+        {{#if failed}}
+          Signed in as <strong>@{{login}}</strong>.
+        {{else}}
+          We found <strong>{{repos.length}}</strong> public repo{{#unless (eq repos.length 1)}}s{{/unless}} on
+          <a href="https://github.com/{{login}}" target="_blank" rel="noopener noreferrer">@{{login}}</a>.
+          Pick the ones to show on your profile. They also help us find your matches.
+        {{/if}}
+      </p>
+    </div>
+  </header>
+
+  {{#if failed}}
+    <div class="import-empty">
+      <i class="bi bi-cloud-slash"></i>
+      <h3>Couldn't reach GitHub</h3>
+      <p>GitHub didn't answer just now. Try again in a moment.</p>
+      <div class="d-flex gap-2 justify-content-center">
+        <a href="{{doneUrl}}" class="btn btn-outline-secondary">{{#if welcome}}Skip for now{{else}}Back{{/if}}</a>
+        <a href="/github/import?next={{next}}" class="btn btn-brand">Try again</a>
+      </div>
+    </div>
+  {{else if repos.length}}
+    <form method="POST" action="/github/import" id="importForm">
+      <input type="hidden" name="next" value="{{next}}">
+
+      <div class="import-toolbar">
+        <span id="pickedCount">None selected</span>
+        {{#if newCount}}
+          <button type="button" class="btn btn-link btn-sm p-0" id="selectAll">Select all</button>
+        {{/if}}
+      </div>
+
+      <div class="repo-list">
+        {{#each repos}}
+          <label class="repo-card{{#if onProfile}} on-profile{{/if}}">
+            <input type="checkbox" class="form-check-input repo-check" name="repo" value="{{name}}"
+                   {{#if onProfile}}checked disabled{{/if}}>
+            <span class="repo-body">
+              <span class="repo-title">
+                <span class="repo-name">{{name}}</span>
+                {{#if onProfile}}<span class="repo-pill added"><i class="bi bi-check2"></i> On your profile</span>{{/if}}
+                {{#if archived}}<span class="repo-pill">Archived</span>{{/if}}
+              </span>
+              {{#if description}}<span class="repo-desc">{{description}}</span>{{/if}}
+              <span class="repo-meta">
+                {{#if language}}
+                  <span><span class="lang-dot"{{#if color}} style="background: {{color}}"{{/if}}></span>{{language}}</span>
+                {{/if}}
+                {{#if stars}}<span><i class="bi bi-star"></i> {{stars}}</span>{{/if}}
+                {{#if updated}}<span>Updated {{updated}}</span>{{/if}}
+              </span>
+              {{#if topics.length}}
+                <span class="repo-topics">
+                  {{#each topics}}<span class="repo-topic">{{this}}</span>{{/each}}
+                </span>
+              {{/if}}
+            </span>
+          </label>
+        {{/each}}
+      </div>
+
+      <!-- Pinned to the bottom of the screen so it's reachable from anywhere in a long list. -->
+      <div class="import-actions">
+        <div class="import-actions-inner">
+          <a href="{{doneUrl}}" class="btn btn-outline-secondary">{{#if welcome}}Skip for now{{else}}Cancel{{/if}}</a>
+          <button type="submit" class="btn btn-brand" id="importButton" disabled>Add projects</button>
+        </div>
+      </div>
+    </form>
+  {{else}}
+    <div class="import-empty">
+      <i class="bi bi-folder2-open"></i>
+      <h3>No public repos yet</h3>
+      <p>Once you push a public repo to GitHub you can import it here.</p>
+      <a href="{{doneUrl}}" class="btn btn-brand">Continue</a>
+    </div>
+  {{/if}}
+</div>
+
+<script src="/resources/js/github-import.js" defer></script>

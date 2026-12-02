@@ -98,8 +98,9 @@
             <div class="input-group">
               <span class="input-group-text"><i class="bi bi-github"></i></span>
               <input type="text" class="form-control" id="github" name="github" value="{{form.github}}"
-                     placeholder="username" maxlength="100">
+                     placeholder="username" maxlength="100"{{#if oauth.isGithub}} readonly{{/if}}>
             </div>
+            {{#if oauth.isGithub}}<div class="form-text"><i class="bi bi-patch-check-fill"></i> Connected. Next you can add your repos as projects.</div>{{/if}}
           </div>
           <div class="col-sm-6">
             <label for="school" class="form-label">School</label>

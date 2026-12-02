@@ -177,7 +177,7 @@ function renderMatchedOn(me) {
     }
 
     let tip = null;
-    if (!me.github_has_username) tip = "Add your GitHub username";
+    if (!me.github_has_username) tip = "Connect your GitHub";
     else if (me.tech_count + me.interest_count < 4) tip = "Add more skills & interests";
     if (tip) {
         const wrap = el("span", "tip");

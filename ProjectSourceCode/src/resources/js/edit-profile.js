@@ -97,4 +97,28 @@
 
   syncPrompts();
 
+
+  // Connect / Import from GitHub leave this page: check before losing edits.
+
+  const form =
+    document.getElementById('edit-profile-form');
+
+  let unsaved = false;
+
+  form.addEventListener('input', () => { unsaved = true; });
+
+  form.addEventListener('change', () => { unsaved = true; });
+
+  document.querySelectorAll('[data-leave-check]').forEach(link => {
+
+    link.addEventListener('click', event => {
+
+      if (unsaved && !confirm('Leave without saving your changes?')) {
+        event.preventDefault();
+      }
+
+    });
+
+  });
+
 })();

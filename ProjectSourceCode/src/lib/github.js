@@ -1,5 +1,8 @@
-// Public GitHub data for the matching algorithm: which languages each user
-// writes and what topics their repos are tagged with.
+// Public GitHub data:
+//   - for the matching algorithm: which languages each user writes and what
+//     topics their repos are tagged with (getGithubStats)
+//   - for "Import from GitHub": a connected user's repos, turned into profile
+//     projects (connectedGithub, listRepos, repoToProject)
 //
 // Results are cached in the github_stats table for a day. A user seen for the
 // first time is fetched while the page waits (capped per request, with a
@@ -31,8 +34,9 @@ function toLogin(github) {
   return LOGIN_RE.test(v) ? v.toLowerCase() : null;
 }
 
-// One API call: the user's 100 most recently pushed repos (forks skipped).
-async function fetchFromGithub(login) {
+// One API call: the user's 100 most recently pushed repos, forks skipped.
+// Returns null if there's no such GitHub user.
+async function ownRepos(login) {
   const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'GitMatch' };
   const auth = authHeader();
   if (auth) headers.Authorization = auth;
@@ -41,10 +45,14 @@ async function fetchFromGithub(login) {
     `https://api.github.com/users/${encodeURIComponent(login)}/repos?per_page=100&sort=pushed&type=owner`,
     { headers, signal: AbortSignal.timeout(TIMEOUT_MS) }
   );
-  if (res.status === 404) return { login, found: false, languages: {}, topics: [], repo_count: 0 };
+  if (res.status === 404) return null;
   if (!res.ok) throw new Error(`GitHub ${res.status} for ${login}`);
+  return (await res.json()).filter(r => !r.fork);
+}
 
-  const repos = (await res.json()).filter(r => !r.fork);
+async function fetchFromGithub(login) {
+  const repos = await ownRepos(login);
+  if (!repos) return { login, found: false, languages: {}, topics: [], repo_count: 0 };
   const languages = {};
   const topics = new Set();
   for (const repo of repos) {
@@ -105,4 +113,54 @@ async function getGithubStats(githubValues) {
   return result;
 }
 
-module.exports = { getGithubStats, toLogin };
+// ---------- Import from GitHub ----------
+
+// The GitHub username of someone who connected GitHub (signed up with it or
+// used "Connect with GitHub"), or null. Only these users can import repos, so
+// the repos listed are known to be theirs.
+async function connectedGithub(username) {
+  const row = await db.oneOrNone(
+    `SELECT u.github FROM users u
+      WHERE u.username = $1
+        AND EXISTS (SELECT 1 FROM user_identities i
+                     WHERE i.username = u.username AND i.provider = 'github')`,
+    [username]
+  );
+  const login = row && (row.github || '').trim();
+  return login && LOGIN_RE.test(login) ? login : null;
+}
+
+// Repos a user can import, most recently pushed first. Leaves out forks and
+// the special <login>/<login> profile README repo. Throws if GitHub is down.
+async function listRepos(login) {
+  const repos = (await ownRepos(login)) || [];
+  return repos
+    .filter(r => r.name.toLowerCase() !== login.toLowerCase())
+    .map(r => ({
+      name: r.name,
+      description: r.description || '',
+      url: r.html_url,
+      language: r.language || null,
+      topics: r.topics || [],
+      stars: r.stargazers_count || 0,
+      archived: Boolean(r.archived),
+      pushed_at: r.pushed_at,
+    }));
+}
+
+// A repo from listRepos as a row for the projects table. Its main language
+// and topics become the project's technologies, which Matches uses.
+function repoToProject(repo) {
+  const seen = new Set();
+  const technologies = [repo.language, ...repo.topics]
+    .filter(t => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
+    .slice(0, 10);
+  return {
+    project_name: repo.name.slice(0, 150),
+    description: (repo.description || '').trim().slice(0, 1000) || null,
+    project_url: repo.url,
+    technologies,
+  };
+}
+
+module.exports = { getGithubStats, toLogin, connectedGithub, listRepos, repoToProject };
