@@ -51,16 +51,26 @@ keep your data. If something still looks broken, a full reset is
 
 ## Matching Algorithm
 
-Not implemented yet. It goes in `rankMatches()` in `ProjectSourceCode/src/lib/matching.js`.
-Both endpoints require login:
+The Matches page (the first page after logging in) gives every other user a
+0–100% score for how well they fit you, best match first. In short:
+
+1. **Tech:** how many skills, project technologies and GitHub languages you share.
+2. **Interests:** how many interests you share.
+3. **GitHub:** how similar your mix of languages is across your public repos.
+4. **Background:** a small bonus for the same school, major or location.
+
+Rare overlaps count more than common ones (sharing Rust beats sharing Python),
+and someone who wants only study partners isn't pushed toward someone who only
+wants friends. Each card says why you matched, e.g. *"You both use Python"*.
+Fill in your GitHub, skills and interests to get better matches.
+
+Code: `ProjectSourceCode/src/lib/matching.js` (scoring) and `src/lib/github.js`
+(public GitHub data, cached for a day). Both endpoints require login:
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/matches/data` | The algorithm's input: `{ me, candidates }` |
-| `GET /api/matches` | Candidates with a `score` (`null` for now) |
-
-Datapoints per user: `username`, `full_name`, `github`, `school`, `major`, `location`, `bio`,
-`looking_for`, `skills`, `interests`, `cs_interests`, `other_interests`, `projects`, `prompts`
+| `GET /api/matches` | Ranked matches with a `score` and `reasons` |
+| `GET /api/matches/data` | The algorithm's raw input: `{ me, candidates }` |
 
 ## Run the Tests
 
