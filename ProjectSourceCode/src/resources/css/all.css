@@ -122,6 +122,13 @@ h1, h2, h3, h4, h5, h6 {
 
 /* homepage */
 
+/* center the card between the navbar and footer */
+main:has(> .container.mt-5.text-center) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
 main > .container.mt-5.text-center {
     max-width: 560px;
     margin-top: 0 !important;
@@ -137,7 +144,7 @@ main > .container.mt-5.text-center h1 {
     margin-bottom: 1rem;
     font-size: clamp(2rem, 5vw, 2.8rem);
     font-weight: 750;
-    letter-spacing: -0.055em;
+    letter-spacing: -0.03em;
 }
 
 main > .container.mt-5.text-center p {
@@ -145,10 +152,14 @@ main > .container.mt-5.text-center p {
     line-height: 1.7;
 }
 
-#register-button {
-    margin-top: 0.5rem;
+#register-button,
+#login-button {
     padding: 0.75rem 1.4rem;
     border-radius: 7px;
+    font-size: 1.1rem;
+}
+
+#register-button {
     background: var(--green);
     border-color: var(--green);
     color: #202A23;
@@ -366,6 +377,12 @@ main > .container.mt-5.text-center p {
     color: #E9AAA2;
 }
 
+.alert-success {
+    background: rgba(143, 165, 141, 0.15);
+    border-color: rgba(143, 165, 141, 0.45);
+    color: #C0CEB9;
+}
+
 /* footer */
 
 .footer {
@@ -524,6 +541,7 @@ select {
 
     main > .container.mt-5.text-center {
         margin-top: 2rem !important;
+        margin-bottom: 2rem;
     }
 
     .container.py-5 {
