@@ -11,13 +11,7 @@
     </p>
 
 
-    {{#if message}}
-
-      <div class="alert alert-danger">
-        {{message}}
-      </div>
-
-    {{/if}}
+    {{> message}}
 
 
     <form
@@ -182,7 +176,8 @@
   >
 </div>
 
-      <!-- GITHUB -->
+      <!-- GITHUB: connected accounts show the verified username (it can't be
+           edited here); everyone else can type one or connect with GitHub. -->
 
       <div class="mb-3">
 
@@ -193,14 +188,44 @@
           GitHub
         </label>
 
-        <input
-          type="text"
-          class="form-control"
-          id="github"
-          name="github"
-          value="{{user.github}}"
-          maxlength="100"
-        >
+        {{#if githubLogin}}
+
+          <div class="github-connected">
+            <img src="https://github.com/{{githubLogin}}.png?size=80" alt="">
+            <div class="github-connected-name">
+              <strong>@{{githubLogin}}</strong>
+              <span><i class="bi bi-patch-check-fill"></i> Connected</span>
+            </div>
+            <a href="/github/import?next=edit" class="btn btn-sm btn-outline-secondary" data-leave-check>
+              <i class="bi bi-download"></i> Import projects
+            </a>
+          </div>
+
+        {{else}}
+
+          <div class="input-group">
+            <span class="input-group-text"><i class="bi bi-github"></i></span>
+            <input
+              type="text"
+              class="form-control"
+              id="github"
+              name="github"
+              value="{{user.github}}"
+              maxlength="100"
+              placeholder="username"
+            >
+          </div>
+
+          {{#if githubEnabled}}
+            <a href="/auth/github?next=edit" class="btn social-btn social-github w-100 mt-2" data-leave-check>
+              <i class="bi bi-github"></i> Connect with GitHub
+            </a>
+            <div class="form-text">
+              Connect to verify your account and add your repos as projects.
+            </div>
+          {{/if}}
+
+        {{/if}}
 
       </div>
 
@@ -408,7 +433,18 @@
 
       <!-- PROJECTS -->
 
-      <h4 class="mb-3 mt-4">My Projects</h4>
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 mt-4">
+        <h4 class="mb-0">My Projects</h4>
+        {{#if githubLogin}}
+          <a href="/github/import?next=edit" class="btn btn-sm btn-outline-secondary" data-leave-check>
+            <i class="bi bi-github"></i> Import from GitHub
+          </a>
+        {{else if githubEnabled}}
+          <a href="/auth/github?next=edit" class="btn btn-sm btn-outline-secondary" data-leave-check>
+            <i class="bi bi-github"></i> Import from GitHub
+          </a>
+        {{/if}}
+      </div>
 
       <p class="text-muted">
         Share projects you've worked on. Include the technologies you used.

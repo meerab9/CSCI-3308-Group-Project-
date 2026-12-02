@@ -1,0 +1,295 @@
+/* Import from GitHub (views/pages/github-import.hbs). Uses the shared theme
+   variables from all.css; everything is scoped to .import-page. */
+
+.import-page {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 2.25rem 1.25rem 2.5rem;
+}
+
+.import-heading {
+    display: flex;
+    align-items: center;
+    gap: 1.1rem;
+    margin-bottom: 1.5rem;
+}
+
+.import-avatar {
+    width: 72px;
+    height: 72px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 2px solid var(--green);
+    background: var(--input);
+}
+
+.import-eyebrow {
+    display: inline-block;
+    margin-bottom: 0.2rem;
+    color: var(--green-hover);
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.import-heading h1 {
+    margin: 0 0 0.25rem;
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+}
+
+.import-heading p {
+    margin: 0;
+    color: var(--muted);
+}
+
+.import-heading strong,
+.import-heading a {
+    color: var(--text);
+    font-weight: 650;
+}
+
+.import-heading a:hover {
+    color: var(--green-hover);
+}
+
+/* toolbar */
+
+.import-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.6rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.import-toolbar .btn-link {
+    color: var(--green-hover);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.import-toolbar .btn-link:hover {
+    color: var(--text);
+}
+
+/* repo cards */
+
+.repo-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.repo-card {
+    display: flex;
+    gap: 0.9rem;
+    margin: 0;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.repo-card:hover {
+    border-color: var(--green);
+}
+
+.repo-card:has(.repo-check:checked:not(:disabled)) {
+    border-color: var(--green);
+    background: var(--panel-hover);
+}
+
+.repo-card.on-profile {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.repo-card.on-profile:hover {
+    border-color: var(--border);
+}
+
+.repo-check {
+    flex-shrink: 0;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: 0.15rem;
+    background-color: var(--input);
+    border-color: var(--border);
+    cursor: pointer;
+}
+
+.repo-check:checked {
+    background-color: var(--green);
+    border-color: var(--green);
+}
+
+.repo-check:focus {
+    border-color: var(--green);
+    box-shadow: 0 0 0 3px rgba(143, 165, 141, 0.25);
+}
+
+.repo-check:disabled {
+    opacity: 1;
+}
+
+.repo-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.repo-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.repo-name {
+    color: var(--text);
+    font-size: 1.05rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.repo-pill {
+    padding: 0.05rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.repo-pill.added {
+    border-color: var(--green);
+    color: var(--green-hover);
+}
+
+.repo-desc {
+    color: var(--muted);
+    font-size: 0.92rem;
+    line-height: 1.45;
+}
+
+.repo-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.lang-dot {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    margin-right: 0.35rem;
+    border-radius: 50%;
+    background: var(--green);
+    vertical-align: -0.05rem;
+}
+
+.repo-topics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.repo-topic {
+    padding: 0.1rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(143, 165, 141, 0.16);
+    color: #CFDCCB;
+    font-size: 0.76rem;
+}
+
+/* action bar, pinned to the bottom of the screen. (position: sticky doesn't
+   work here: all.css gives body overflow-x: hidden.) */
+
+.import-page:has(.import-actions) {
+    padding-bottom: 5.5rem;
+}
+
+body:has(.import-actions) .footer {
+    margin-bottom: 4.6rem;
+}
+
+.import-actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    padding: 0.85rem 1.25rem;
+    border-top: 1px solid var(--border);
+    background: rgba(36, 45, 40, 0.94);
+    backdrop-filter: blur(6px);
+}
+
+.import-actions-inner {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    max-width: calc(760px - 2.5rem);
+    margin: 0 auto;
+}
+
+.import-actions .btn {
+    min-width: 9rem;
+    padding: 0.6rem 1.1rem;
+    border-radius: 9px;
+    font-weight: 650;
+}
+
+/* empty / error state */
+
+.import-empty {
+    padding: 3rem 1rem 4rem;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--panel);
+    text-align: center;
+    color: var(--muted);
+}
+
+.import-empty i {
+    font-size: 2.5rem;
+    color: var(--green-hover);
+}
+
+.import-empty h3 {
+    margin-top: 0.75rem;
+    color: var(--text);
+}
+
+@media (max-width: 576px) {
+    .import-page {
+        padding-top: 1.5rem;
+    }
+
+    .import-heading {
+        align-items: flex-start;
+    }
+
+    .import-avatar {
+        width: 56px;
+        height: 56px;
+    }
+
+    .import-heading h1 {
+        font-size: 1.6rem;
+    }
+
+    .import-actions .btn {
+        flex: 1;
+        min-width: 0;
+    }
+}

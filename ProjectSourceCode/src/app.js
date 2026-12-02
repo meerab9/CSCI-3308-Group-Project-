@@ -16,6 +16,7 @@ const { db } = require('./db');
 const { ensureMessageSchema } = require('./lib/messageSchema');
 const { isValidUsername, isValidPassword, normalizeGithub, trimOrNull, safeLinkUrl } = require('./lib/validators');
 const validateRegistration = require('./validateRegistration');
+const { connectedGithub } = require('./lib/github');
 
 // *****************************************************
 // <!-- Section 2 : View Engine -->
@@ -155,6 +156,9 @@ app.use('/api', require('./routes/matches'));
 
 // JSON API for messaging (conversations, threads, sending) — see routes/messages.js.
 app.use('/api', require('./routes/messages'));
+
+// Import from GitHub page (pick repos to add as projects) — see routes/githubImport.js.
+app.use(require('./routes/githubImport'));
 
 // Matches page (the first page you see once signed in). The page itself is a
 // shell; resources/discover/discover.js loads ranked matches from /api/matches.
@@ -381,7 +385,9 @@ app.get('/profile', requireAuth, async (req, res) => {
     res.render('pages/profile', {
       user,
       prompts,
-	projects
+	projects,
+      ...(await githubViewData(username)),
+      ...profileMessage(req.query),
     });
 
 
@@ -526,7 +532,9 @@ const prompts = await db.any(
     res.render('pages/edit-profile', {
       user,
       promptSlots,
-	projects
+	projects,
+      ...(await githubViewData(username)),
+      ...profileMessage(req.query),
     });
 
 
@@ -617,8 +625,10 @@ const projects = projectNames
     project.project_name.length <= 150
   );
       
-const github =
-        normalizeGithub(form.github);
+      // Someone who connected GitHub keeps that username (the form doesn't
+      // show a GitHub field for them); everyone else can type one in.
+      const github =
+        (await connectedGithub(username)) || normalizeGithub(form.github);
 
 
       if (github === null) {
@@ -999,10 +1009,18 @@ const OAUTH_PROVIDERS = {
 
 const isConfigured = p => Boolean(p && p.clientId && p.clientSecret);
 
+// "Connect with GitHub" for someone already signed in: /auth/github?next=edit
+// links GitHub to their account instead of signing in. Afterwards they go to
+// the Import from GitHub page, then back to their profile (or the edit page).
+const LINK_RETURN = { profile: '/profile', edit: '/profile/edit' };
+
 app.get('/auth/:provider', (req, res) => {
   const provider = OAUTH_PROVIDERS[req.params.provider];
   if (!provider) return res.status(404).send('Unknown provider');
+  const linking = Boolean(req.session.user);
+  if (linking && req.params.provider !== 'github') return res.redirect('/profile');
   if (!isConfigured(provider)) {
+    if (linking) return res.redirect('/profile/edit');
     return res.status(503).render('pages/register', registerViewData({},
       `${provider.label} sign-in isn't set up yet (missing client ID/secret in .env).`));
   }
@@ -1010,6 +1028,7 @@ app.get('/auth/:provider', (req, res) => {
   // Random state value protects the callback against CSRF.
   const state = crypto.randomBytes(16).toString('hex');
   req.session.oauthState = state;
+  req.session.oauthReturn = linking && LINK_RETURN[req.query.next] ? req.query.next : 'profile';
   const params = new URLSearchParams({
     client_id: provider.clientId,
     redirect_uri: `${BASE_URL}/auth/${req.params.provider}/callback`,
@@ -1026,12 +1045,21 @@ app.get('/auth/:provider/callback', async (req, res) => {
   if (!isConfigured(provider)) return res.status(404).send('Unknown provider');
 
   const expectedState = req.session.oauthState;
+  const returnTo = req.session.oauthReturn || 'profile';
   delete req.session.oauthState;
+  delete req.session.oauthReturn;
+
+  // Signed in already = "Connect with GitHub" (see LINK_RETURN above).
+  const linking = Boolean(req.session.user);
+  if (linking && name !== 'github') return res.redirect('/profile');
+  const linkFail = reason => res.redirect(`${LINK_RETURN[returnTo]}?github=${reason}`);
   const oauthFail = message => res.status(400).render('pages/register', registerViewData({}, message));
 
-  if (req.query.error) return oauthFail(`${provider.label} sign-in was cancelled.`);
+  if (req.query.error) {
+    return linking ? linkFail('cancelled') : oauthFail(`${provider.label} sign-in was cancelled.`);
+  }
   if (!req.query.code || !expectedState || req.query.state !== expectedState) {
-    return oauthFail(`${provider.label} sign-in failed (invalid state). Please try again.`);
+    return linking ? linkFail('failed') : oauthFail(`${provider.label} sign-in failed (invalid state). Please try again.`);
   }
 
   try {
@@ -1051,12 +1079,36 @@ app.get('/auth/:provider/callback', async (req, res) => {
 
     const profile = await provider.fetchProfile(tokenData.access_token);
 
+    if (linking) {
+      const username = req.session.user.username;
+      const linked = await db.tx(async t => {
+        await t.none(
+          `INSERT INTO user_identities (provider, provider_id, username) VALUES ('github', $1, $2)
+           ON CONFLICT (provider, provider_id) DO NOTHING;`,
+          [profile.providerId, username]
+        );
+        const owner = await t.one(
+          "SELECT username FROM user_identities WHERE provider = 'github' AND provider_id = $1;",
+          [profile.providerId]
+        );
+        if (owner.username !== username) return false; // someone else's GitHub
+        await t.none('UPDATE users SET github = $1 WHERE username = $2;', [profile.github, username]);
+        return true;
+      });
+      if (!linked) return linkFail('taken');
+      return res.redirect(`/github/import?next=${returnTo}&connected=1`);
+    }
+
     // Returning user -> log straight in.
     const existing = await db.oneOrNone(
       'SELECT username FROM user_identities WHERE provider = $1 AND provider_id = $2;',
       [name, profile.providerId]
     );
     if (existing) {
+      // Keep their GitHub username current (it can be renamed on GitHub).
+      if (name === 'github') {
+        await db.none('UPDATE users SET github = $1 WHERE username = $2;', [profile.github, existing.username]);
+      }
       req.session.user = { username: existing.username };
       return req.session.save(() => res.redirect('/discover'));
     }
@@ -1067,6 +1119,7 @@ app.get('/auth/:provider/callback', async (req, res) => {
       providerLabel: provider.label,
       providerId: profile.providerId,
       avatarUrl: profile.avatarUrl,
+      githubLogin: profile.github,
       prefill: {
         username: (profile.suggestedUsername || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 50),
         github: profile.github,
@@ -1075,9 +1128,38 @@ app.get('/auth/:provider/callback', async (req, res) => {
     req.session.save(() => res.redirect('/register/complete'));
   } catch (err) {
     console.log(err);
+    if (linking) return linkFail('failed');
     oauthFail(`Couldn't sign in with ${provider.label}. Please try again.`);
   }
 });
+
+// Messages for ?github=... (Connect with GitHub) and ?imported=N (Import from
+// GitHub) on the profile and edit profile pages. Fixed text only.
+const GITHUB_LINK_ERRORS = {
+  taken: 'That GitHub account is already connected to a different GitMatch account.',
+  cancelled: 'GitHub connection was cancelled.',
+  failed: "Couldn't connect GitHub. Please try again.",
+};
+
+function profileMessage(query) {
+  if (Object.hasOwn(GITHUB_LINK_ERRORS, query.github)) {
+    return { message: GITHUB_LINK_ERRORS[query.github], error: true };
+  }
+  const imported = parseInt(query.imported, 10);
+  if (imported > 0) {
+    return { message: `Added ${imported} project${imported === 1 ? '' : 's'} from GitHub.`, error: false };
+  }
+  return {};
+}
+
+// githubLogin: their GitHub username if they connected GitHub, else null.
+// githubEnabled: whether "Connect with GitHub" can work on this server.
+async function githubViewData(username) {
+  return {
+    githubLogin: await connectedGithub(username),
+    githubEnabled: isConfigured(OAUTH_PROVIDERS.github),
+  };
+}
 
 async function getJson(url, token) {
   const r = await fetch(url, {
@@ -1146,7 +1228,9 @@ function failRegister(req, res, message, status = 400) {
 async function createUser(req, res, { passwordHash = null, identity = null, fallbackPicture = null }) {
   const form = req.body;
   const username = (form.username || '').trim();
-  const github = normalizeGithub(form.github);
+  // Signing up with GitHub uses the GitHub account itself, not the form field.
+  const verifiedGithub = identity && identity.provider === 'github' ? identity.githubLogin : null;
+  const github = verifiedGithub || normalizeGithub(form.github);
   const lookingFor = LOOKING_FOR_OPTIONS.includes(form.looking_for) ? form.looking_for : 'both';
 
   if (!isValidUsername(username)) {
@@ -1200,10 +1284,12 @@ async function createUser(req, res, { passwordHash = null, identity = null, fall
   }
 
   if (identity) {
-    // Social sign-up logs you straight in.
+    // Social sign-up logs you straight in. GitHub sign-ups pick which of
+    // their repos to add as projects first.
     delete req.session.pendingOAuth;
     req.session.user = { username };
-    return req.session.save(() => res.redirect('/discover?welcome=1'));
+    const next = identity.provider === 'github' ? '/github/import?next=welcome' : '/discover?welcome=1';
+    return req.session.save(() => res.redirect(next));
   }
   res.render('pages/login', {
     ...loginViewData({ username }),
@@ -1240,7 +1326,7 @@ function registerViewData(form = {}, message, pending) {
     error: Boolean(message),
     lookingFor: form.looking_for || 'both',
     oauth: pending
-      ? { providerLabel: pending.providerLabel, avatarUrl: pending.avatarUrl }
+      ? { providerLabel: pending.providerLabel, avatarUrl: pending.avatarUrl, isGithub: pending.provider === 'github' }
       : null,
     googleEnabled: isConfigured(OAUTH_PROVIDERS.google),
     githubEnabled: isConfigured(OAUTH_PROVIDERS.github),

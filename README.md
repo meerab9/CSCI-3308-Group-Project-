@@ -64,6 +64,10 @@ and someone who wants only study partners isn't pushed toward someone who only
 wants friends. Each card says why you matched, e.g. *"You both use Python"*.
 Fill in your GitHub, skills and interests to get better matches.
 
+**GitHub import:** sign up with GitHub, or press **Connect with GitHub** on
+your profile, and GitMatch lists your public repos so you can add them as
+projects in one click (their language and topics become the project's tech).
+
 Code: `ProjectSourceCode/src/lib/matching.js` (scoring) and `src/lib/github.js`
 (public GitHub data, cached for a day). Both endpoints require login:
 
