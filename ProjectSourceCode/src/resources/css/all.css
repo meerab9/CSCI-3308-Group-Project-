@@ -354,6 +354,22 @@ main > .container.mt-5.text-center p {
     color: var(--text);
 }
 
+/* project boxes on the edit-profile page: match the prompt cards instead of
+   Bootstrap's default white .card */
+.project-form-card {
+    background: var(--input);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    color: var(--text);
+}
+
+.project-form-card h6 {
+    margin-bottom: 0.75rem;
+    color: var(--green-hover);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
 .divider-text {
     color: var(--muted);
 }
