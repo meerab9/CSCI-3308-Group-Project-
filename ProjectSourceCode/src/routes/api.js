@@ -12,7 +12,7 @@ const router = express.Router();
 const LOOKING_FOR_OPTIONS = ['study', 'friends', 'both'];
 
 const PUBLIC_FIELDS = `username, profile_picture, github, school, cs_interests,
-                        other_interests, looking_for, created_at`;
+                        other_interests, looking_for, is_placeholder, created_at`;
 
 // POST /api/auth/register  { username, password, github?, school?, cs_interests?,
 //                             other_interests?, looking_for? }

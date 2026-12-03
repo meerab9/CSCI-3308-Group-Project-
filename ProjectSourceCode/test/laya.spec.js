@@ -166,6 +166,24 @@ describe('Laya hooks', () => {
     expect(areas).to.deep.equal(['machine learning', 'web development']);
   });
 
+  it('only sends Laya items it has not classified before', async () => {
+    // alice's 'neural nets', 'hiking' and project 'Site' were classified above.
+    await db.none("UPDATE users SET cs_interests = 'neural nets, hiking, databases' WHERE username = $1", [alice]);
+    const before = seen.length;
+    const agent = await loggedInAs(carol);
+    await agent.get('/api/matches/data');
+    const items = () => seen.slice(before).filter(c => c.path === '/v1/interest-areas').flatMap(c => c.body.items);
+    const sent = await waitFor(async () => items().includes('databases'), 4000);
+    agent.close();
+
+    // Other people in the database may be classified too; only alice's items matter.
+    expect(sent).to.equal(true);
+    expect(items()).to.not.include('neural nets');
+    expect(items()).to.not.include('hiking');
+    const projects = seen.slice(before).filter(c => c.path === '/v1/project-areas').flatMap(c => c.body.projects);
+    expect(projects.map(p => p.name)).to.not.include('Site');
+  });
+
   it('is a no-op when LAYA_URL is not set', async () => {
     const saved = process.env.LAYA_URL;
     delete process.env.LAYA_URL;

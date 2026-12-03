@@ -75,6 +75,7 @@ describe('Matching API', () => {
       location: 'Boulder',
       bio: 'Hi',
       looking_for: 'study',
+      is_placeholder: false,
       cs_interests: ['AI', 'Web Dev'],
       other_interests: ['Hiking'],
       skills: [skill],

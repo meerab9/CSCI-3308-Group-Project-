@@ -50,6 +50,29 @@ async function ownRepos(login) {
   return (await res.json()).filter(r => !r.fork);
 }
 
+// A GitHub user's public profile, or null if there's no such user.
+// Used to add GitHub-only people (lib/placeholders.js).
+async function fetchPublicProfile(login) {
+  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'GitMatch' };
+  const auth = authHeader();
+  if (auth) headers.Authorization = auth;
+
+  const res = await fetch(`https://api.github.com/users/${encodeURIComponent(login)}`,
+    { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GitHub ${res.status} for ${login}`);
+  const u = await res.json();
+  if (u.type && u.type !== 'User') return null; // organizations can't join
+  return {
+    id: u.id,
+    login: u.login,
+    name: u.name || null,
+    bio: u.bio || null,
+    avatar_url: u.avatar_url || null,
+    location: u.location || null,
+  };
+}
+
 async function fetchFromGithub(login) {
   const repos = await ownRepos(login);
   if (!repos) return { login, found: false, languages: {}, topics: [], repo_count: 0 };
@@ -163,4 +186,4 @@ function repoToProject(repo) {
   };
 }
 
-module.exports = { getGithubStats, toLogin, connectedGithub, listRepos, repoToProject };
+module.exports = { getGithubStats, toLogin, connectedGithub, listRepos, repoToProject, fetchPublicProfile };

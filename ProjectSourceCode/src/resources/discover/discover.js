@@ -1,17 +1,25 @@
 // Matches page: loads ranked matches from /api/matches (scored in
 // src/lib/matching.js) and renders one card per person, best match first.
 // All user text is inserted with textContent, never innerHTML.
+//
+// Also: GitHub-only people (added by GitHub username before they joined; see
+// src/lib/placeholders.js) get a "Not on GitMatch yet" badge and a
+// "Potentially connect" button, a second filter splits them from members,
+// Pass is saved on the server (with Undo), and unread notifications show on top.
 
 const matchList = document.getElementById("matchList");
 const matchedOn = document.getElementById("matchedOn");
 const emptyState = document.getElementById("emptyState");
 const modalEl = document.getElementById("connectionModal");
 const connectionModal = window.bootstrap ? new bootstrap.Modal(modalEl) : null;
+const passesModalEl = document.getElementById("passesModal");
+const passesModal = window.bootstrap ? new bootstrap.Modal(passesModalEl) : null;
 
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const LOOKING_FOR_LABELS = { study: "Study partner", friends: "Friends", both: "Study + friends" };
 
-let activeFilter = "all";
+let activeFilter = "all";   // what they're looking for
+let activeSource = "all";   // all | joined | github
 
 // ---------- small DOM helpers ----------
 
@@ -87,6 +95,8 @@ function createMatchCard(match, rank) {
     const card = el("article", "match-card");
     card.dataset.username = match.username;
     card.dataset.lookingFor = match.looking_for || "both";
+    card.dataset.source = match.is_placeholder ? "github" : "joined";
+    if (match.is_placeholder) card.classList.add("github-only");
     if (rank === 0 && match.score > 0) {
         card.classList.add("top-match");
         card.appendChild(el("span", "top-badge", "Top match"));
@@ -98,7 +108,11 @@ function createMatchCard(match, rank) {
     const main = el("div", "match-main");
     main.appendChild(el("h2", "match-name", name));
     const meta = el("div", "match-meta");
-    meta.appendChild(el("span", "", `@${match.username}`));
+    if (match.is_placeholder) {
+        meta.appendChild(withIcon("span", "github-only-badge", "bi-hourglass-split", " Not on GitMatch yet"));
+    } else {
+        meta.appendChild(el("span", "", `@${match.username}`));
+    }
     const school = [match.school, match.major].filter(Boolean).join(" · ");
     if (school) meta.appendChild(withIcon("span", "", "bi-mortarboard", school));
     if (match.location && match.location !== match.school) {
@@ -112,7 +126,9 @@ function createMatchCard(match, rank) {
         link.rel = "noopener noreferrer";
         meta.appendChild(link);
     }
-    meta.appendChild(el("span", "looking-pill", LOOKING_FOR_LABELS[match.looking_for] || LOOKING_FOR_LABELS.both));
+    if (!match.is_placeholder) {
+        meta.appendChild(el("span", "looking-pill", LOOKING_FOR_LABELS[match.looking_for] || LOOKING_FOR_LABELS.both));
+    }
     main.appendChild(meta);
     if (match.bio) main.appendChild(el("p", "match-bio", match.bio));
     card.appendChild(main);
@@ -149,13 +165,25 @@ function createMatchCard(match, rank) {
     const actions = el("div", "match-actions");
     const pass = withIcon("button", "btn btn-outline-secondary pass-btn", "bi-x-lg", " Pass");
     pass.type = "button";
-    const connect = withIcon("button", "btn btn-brand connect-btn", "bi-person-plus", " Connect");
-    connect.type = "button";
+    const connect = connectButton(match.is_placeholder);
     actions.append(pass, connect);
     card.appendChild(actions);
 
     addSwipeListeners(card);
     return card;
+}
+
+function connectLabel(isPlaceholder) {
+    return isPlaceholder ? [icon("bi-send"), document.createTextNode(" Potentially connect")]
+        : [icon("bi-person-plus"), document.createTextNode(" Connect")];
+}
+
+function connectButton(isPlaceholder) {
+    const button = el("button", "btn btn-brand connect-btn");
+    button.type = "button";
+    if (isPlaceholder) button.title = "They'll get your request when they join GitMatch";
+    button.append(...connectLabel(isPlaceholder));
+    return button;
 }
 
 // ---------- "matched on" strip ----------
@@ -198,7 +226,9 @@ function cards() {
 function applyFilter() {
     cards().forEach(card => {
         const lf = card.dataset.lookingFor;
-        card.hidden = !(activeFilter === "all" || lf === activeFilter || lf === "both");
+        const lookingOk = activeFilter === "all" || lf === activeFilter || lf === "both";
+        const sourceOk = activeSource === "all" || card.dataset.source === activeSource;
+        card.hidden = !(lookingOk && sourceOk);
     });
     updateEmptyState();
 }
@@ -207,7 +237,8 @@ function updateEmptyState(title, body) {
     const anyVisible = cards().some(card => !card.hidden);
     emptyState.hidden = anyVisible;
     if (anyVisible) return;
-    emptyState.querySelector("h3").textContent = title || (activeFilter === "all" ? "No more matches" : "No matches for this filter");
+    const filtered = activeFilter !== "all" || activeSource !== "all";
+    emptyState.querySelector("h3").textContent = title || (filtered ? "No matches for this filter" : "No more matches");
     emptyState.querySelector("p").textContent = body || "You've seen everyone for now. Check back as more people join.";
 }
 
@@ -215,6 +246,14 @@ document.querySelectorAll(".match-filter").forEach(button => {
     button.addEventListener("click", () => {
         document.querySelectorAll(".match-filter").forEach(b => b.classList.toggle("active", b === button));
         activeFilter = button.dataset.filter;
+        applyFilter();
+    });
+});
+
+document.querySelectorAll(".match-source").forEach(button => {
+    button.addEventListener("click", () => {
+        document.querySelectorAll(".match-source").forEach(b => b.classList.toggle("active", b === button));
+        activeSource = button.dataset.source;
         applyFilter();
     });
 });
@@ -253,6 +292,7 @@ async function handleConnect(button) {
     if (!card || button.disabled) return;
     const username = card.dataset.username;
     const name = card.querySelector(".match-name").textContent;
+    const isPlaceholder = card.dataset.source === "github";
 
     button.disabled = true;
     button.textContent = "Sending…";
@@ -266,10 +306,13 @@ async function handleConnect(button) {
         if (!response.ok) throw new Error(data.error || "Unable to send connection request.");
 
         const accepted = data.status === "accepted";
-        document.getElementById("connectionTitle").textContent = accepted ? "It's a match!" : "Request sent!";
+        document.getElementById("connectionTitle").textContent = accepted ? "It's a match!"
+            : isPlaceholder ? "Request saved!" : "Request sent!";
         document.getElementById("connectionMessage").textContent = accepted
             ? `${name} already wanted to connect with you. Say hi in Messages!`
-            : `We'll let ${name} know you want to connect.`;
+            : isPlaceholder
+                ? `${name} isn't on GitMatch yet. They'll get your request when they join, and we'll let you know.`
+                : `We'll let ${name} know you want to connect.`;
         if (connectionModal) connectionModal.show();
 
         removeCard(card, "right");
@@ -277,14 +320,141 @@ async function handleConnect(button) {
         console.error("Connection request error:", error);
         alert(error.message);
         button.disabled = false;
-        button.replaceChildren(icon("bi-person-plus"), document.createTextNode(" Connect"));
+        button.replaceChildren(...connectLabel(isPlaceholder));
     }
 }
 
-function handlePass(button) {
+// Saved on the server, so they stay hidden; "People you passed" can undo it.
+async function handlePass(button) {
     const card = button.closest(".match-card");
-    if (card) removeCard(card, "left");
+    if (!card || button.disabled) return;
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/passes/${encodeURIComponent(card.dataset.username)}`, { method: "POST" });
+        if (!response.ok) throw new Error((await response.json()).error || "Unable to pass.");
+        removeCard(card, "left");
+    } catch (error) {
+        console.error("Pass error:", error);
+        alert(error.message);
+        button.disabled = false;
+    }
 }
+
+// ---------- people you passed ----------
+
+async function showPasses() {
+    const list = document.getElementById("passList");
+    const empty = document.getElementById("passEmpty");
+    list.replaceChildren();
+    try {
+        const response = await fetch("/api/passes");
+        if (!response.ok) throw new Error("Unable to load passes.");
+        const { passes } = await response.json();
+        empty.hidden = passes.length > 0;
+        passes.forEach(person => {
+            const item = el("li", "pass-item");
+            const label = person.full_name || (person.is_placeholder ? person.github : `@${person.username}`);
+            item.appendChild(el("span", "", label));
+            if (person.is_placeholder) item.appendChild(el("small", "text-muted ms-2", "not on GitMatch yet"));
+            const undo = el("button", "btn btn-link btn-sm ms-auto", "Undo");
+            undo.type = "button";
+            undo.addEventListener("click", async () => {
+                undo.disabled = true;
+                const res = await fetch(`/api/passes/${encodeURIComponent(person.username)}`, { method: "DELETE" });
+                if (res.ok) {
+                    item.remove();
+                    empty.hidden = list.childElementCount > 0;
+                    loadMatches(); // they're back in your matches
+                } else {
+                    undo.disabled = false;
+                }
+            });
+            item.appendChild(undo);
+            list.appendChild(item);
+        });
+    } catch (error) {
+        console.error("Passes error:", error);
+        empty.textContent = "Couldn't load the people you passed.";
+        empty.hidden = false;
+    }
+    if (passesModal) passesModal.show();
+}
+
+document.getElementById("showPasses").addEventListener("click", showPasses);
+
+// ---------- add someone by GitHub ----------
+
+const addForm = document.getElementById("addGithubForm");
+const addInput = document.getElementById("addGithubInput");
+const addButton = document.getElementById("addGithubButton");
+const addStatus = document.getElementById("addGithubStatus");
+
+addForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const github = addInput.value.trim();
+    if (!github) return;
+    addButton.disabled = true;
+    addStatus.textContent = "Looking them up on GitHub…";
+    try {
+        const response = await fetch("/api/placeholders", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ github }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Couldn't add them.");
+        if (data.existing) {
+            addStatus.textContent = `@${github} is already on GitMatch as @${data.existing}.`;
+        } else {
+            addStatus.textContent = response.status === 201
+                ? `Added @${data.user.github}. They're in your matches now.`
+                : `@${data.user.github} was already added. They're in your matches.`;
+            addInput.value = "";
+            await loadMatches();
+            const card = cards().find(c => c.dataset.username === data.user.username);
+            if (card) {
+                matchList.prepend(card);
+                card.hidden = false;
+                card.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+        }
+    } catch (error) {
+        addStatus.textContent = error.message;
+    } finally {
+        addButton.disabled = false;
+    }
+});
+
+// ---------- notifications ----------
+
+async function loadNotifications() {
+    try {
+        const response = await fetch("/api/notifications");
+        if (!response.ok) return;
+        const { notifications } = await response.json();
+        if (!notifications.length) return;
+        const list = document.getElementById("notificationList");
+        notifications.forEach(n => {
+            const item = el("li");
+            if (n.link) {
+                const a = el("a", "", n.body);
+                a.href = n.link;
+                item.appendChild(a);
+            } else {
+                item.textContent = n.body;
+            }
+            list.appendChild(item);
+        });
+        document.getElementById("notifications").hidden = false;
+    } catch (error) {
+        console.error("Notifications error:", error);
+    }
+}
+
+document.getElementById("dismissNotifications").addEventListener("click", async () => {
+    document.getElementById("notifications").hidden = true;
+    await fetch("/api/notifications/read", { method: "POST" });
+});
 
 matchList.addEventListener("click", event => {
     const connect = event.target.closest(".connect-btn");
@@ -312,3 +482,4 @@ function addSwipeListeners(card) {
 }
 
 loadMatches();
+loadNotifications();

@@ -53,6 +53,13 @@ function ensureTables() {
       input_hash CHAR(40) NOT NULL,              -- what the areas were computed from
       areas      TEXT[] NOT NULL DEFAULT '{}',
       updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS laya_item_areas (
+      kind       VARCHAR(10) NOT NULL,           -- 'interest' or 'project'
+      input_hash CHAR(40) NOT NULL,              -- sha1 of the item Laya read
+      area       VARCHAR(50),                    -- NULL = not a CS area / unsure
+      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (kind, input_hash)
     );`).catch(err => { tablesReady = null; throw err; });
   return tablesReady;
 }
@@ -109,16 +116,45 @@ function areaInputs(user) {
 
 const hashOf = inputs => crypto.createHash('sha1').update(JSON.stringify(inputs)).digest('hex');
 
+// Areas for a list of interests or projects. Each item's answer is cached in
+// laya_item_areas, so an item Laya has already read (e.g. the repos of a
+// GitHub-only profile that its owner later claims) is never sent again.
+const ENDPOINTS = {
+  interest: { path: '/v1/interest-areas', field: 'items' },
+  project: { path: '/v1/project-areas', field: 'projects' },
+};
+
+async function itemAreas(kind, items) {
+  if (!items.length) return [];
+  const hashes = items.map(item => hashOf([kind, item]));
+  const cached = await db.any(
+    'SELECT input_hash, area FROM laya_item_areas WHERE kind = $1 AND input_hash IN ($2:csv)',
+    [kind, [...new Set(hashes)]]
+  );
+  const known = new Map(cached.map(r => [r.input_hash, r.area]));
+  const missing = items.filter((_, i) => !known.has(hashes[i]));
+  if (missing.length) {
+    const { path, field } = ENDPOINTS[kind];
+    const { results } = await call(path, { [field]: missing }, AREAS_TIMEOUT_MS);
+    for (let i = 0; i < missing.length; i += 1) {
+      const hash = hashOf([kind, missing[i]]);
+      const area = (results[i] && results[i].area) || null;
+      known.set(hash, area);
+      await db.none(
+        `INSERT INTO laya_item_areas (kind, input_hash, area) VALUES ($1, $2, $3)
+         ON CONFLICT (kind, input_hash) DO UPDATE SET area = EXCLUDED.area`,
+        [kind, hash, area]
+      );
+    }
+  }
+  return hashes.map(h => known.get(h)).filter(Boolean);
+}
+
 async function classify(inputs) {
-  const areas = new Set();
-  if (inputs.interests.length) {
-    const { results } = await call('/v1/interest-areas', { items: inputs.interests }, AREAS_TIMEOUT_MS);
-    results.forEach(r => r.area && areas.add(r.area));
-  }
-  if (inputs.projects.length) {
-    const { results } = await call('/v1/project-areas', { projects: inputs.projects }, AREAS_TIMEOUT_MS);
-    results.forEach(r => r.area && areas.add(r.area));
-  }
+  const areas = new Set([
+    ...(await itemAreas('interest', inputs.interests)),
+    ...(await itemAreas('project', inputs.projects)),
+  ]);
   return [...areas].sort();
 }
 
@@ -169,4 +205,4 @@ async function attachAreas(users) {
   return users;
 }
 
-module.exports = { enabled, screen, isBlocked, recordFlag, attachAreas, BLOCKED_MESSAGE, areaInputs };
+module.exports = { enabled, screen, isBlocked, recordFlag, attachAreas, BLOCKED_MESSAGE, areaInputs, ensureTables };

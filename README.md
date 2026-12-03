@@ -68,6 +68,16 @@ Fill in your GitHub, skills and interests to get better matches.
 your profile, and GitMatch lists your public repos so you can add them as
 projects in one click (their language and topics become the project's tech).
 
+**GitHub-only people:** on Matches, **Add someone by GitHub** puts anyone on
+GitMatch by their GitHub username, built from their public profile and repos,
+even if they haven't joined. Everyone sees them (marked *Not on GitMatch yet*,
+with a filter to show only them or only members). You can **Potentially
+connect** (they get the request when they join) or **Pass**. Passes are saved,
+and **People you passed** can undo them. When that person signs up with GitHub
+or presses **Connect with GitHub**, they take over the profile, with every
+request sent to it, and the senders are notified. They can remove it instead,
+which stops anyone adding them again. Code: `src/lib/placeholders.js`.
+
 Code: `ProjectSourceCode/src/lib/matching.js` (scoring) and `src/lib/github.js`
 (public GitHub data, cached for a day). Both endpoints require login:
 

@@ -12,7 +12,7 @@ const { db } = require('../db');
 const PROFILE_SQL = `
   SELECT
     u.username, u.full_name, u.profile_picture, u.github, u.school, u.major, u.location, u.bio,
-    u.looking_for, u.cs_interests, u.other_interests,
+    u.looking_for, u.cs_interests, u.other_interests, u.is_placeholder,
     COALESCE((SELECT json_agg(s.skill_name ORDER BY s.skill_name)
                 FROM user_skills us JOIN skills s ON s.skill_id = us.skill_id
                WHERE us.username = u.username), '[]'::json) AS skills,
@@ -49,8 +49,10 @@ async function getMatchProfile(username) {
   return row && toProfile(row);
 }
 
-// Everyone this user could match with: not themselves, and nobody they already
-// have a connection row with (same rule as the Discover page).
+// Everyone this user could match with: not themselves, nobody they already
+// have a connection row with (same rule as the Discover page), and nobody they
+// passed on. Includes GitHub-only placeholders (is_placeholder; see
+// lib/placeholders.js).
 async function getMatchCandidates(username) {
   const rows = await db.any(
     `${PROFILE_SQL}
@@ -59,6 +61,7 @@ async function getMatchCandidates(username) {
           SELECT 1 FROM connections c
            WHERE (c.requester = $1 AND c.addressee = u.username)
               OR (c.requester = u.username AND c.addressee = $1))
+        AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.username = $1 AND p.passed = u.username)
       ORDER BY u.created_at DESC, u.username`,
     [username]
   );

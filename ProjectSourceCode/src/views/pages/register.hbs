@@ -22,6 +22,15 @@
         {{#if oauth}}
         <h1 class="auth-title">Almost there</h1>
         <p class="auth-subtitle">You're signed in with {{oauth.providerLabel}}. Pick a username to get started.</p>
+        {{#if oauth.placeholder}}
+        <div class="alert alert-info small" role="status" id="placeholder-notice">
+          <strong>You're already on GitMatch.</strong>
+          Someone added your GitHub account{{#if oauth.placeholder.requests}}, and
+          <strong>{{oauth.placeholder.requests}}</strong> {{#if oauth.placeholder.many}}people want{{else}}person wants{{/if}} to connect with you{{/if}}.
+          Finish signing up to keep {{#if oauth.placeholder.requests}}those requests and {{/if}}your profile, or remove it.
+          <button type="submit" form="remove-placeholder-form" class="btn btn-link btn-sm p-0 align-baseline">Remove me instead</button>
+        </div>
+        {{/if}}
         {{else}}
         <h1 class="auth-title">Create your account</h1>
         <p class="auth-subtitle">Find people to study with or just hang out.</p>
@@ -163,6 +172,10 @@
         </div>
       </section>
     </form>
+    {{#if oauth.placeholder}}
+    <form id="remove-placeholder-form" action="/register/remove-placeholder" method="POST"
+          onsubmit="return confirm('Remove your GitHub-only profile? Requests sent to it are deleted, and nobody can add you again.');"></form>
+    {{/if}}
   </div>
 </div>
 <script src="/resources/js/register.js"></script>
