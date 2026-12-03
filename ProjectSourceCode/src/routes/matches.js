@@ -8,6 +8,7 @@
 const express = require('express');
 const { getMatchProfile, getMatchCandidates, rankMatches, matchInputs } = require('../lib/matching');
 const { getGithubStats } = require('../lib/github');
+const laya = require('../lib/laya');
 
 const router = express.Router();
 
@@ -23,6 +24,8 @@ async function loadMatchData(req, res) {
   try {
     const { username } = req.session.user;
     const [me, candidates] = await Promise.all([getMatchProfile(username), getMatchCandidates(username)]);
+    // Adds ai_areas from Laya when it's configured (lib/laya.js); never throws.
+    if (me) await laya.attachAreas([me, ...candidates]);
     if (me) return { me, candidates };
     res.status(404).json({ error: 'User not found.' });
   } catch (err) {

@@ -136,7 +136,11 @@ function features(user, githubStats) {
       ...(gh ? Object.keys(gh.languages).filter(l => !NOISE_LANGUAGES.has(l)) : []),
       ...(gh ? gh.topics : []),
     ]),
-    interests: tagMap([...(user.interests || []), ...(user.cs_interests || []), ...(user.other_interests || [])]),
+    interests: tagMap([
+      ...(user.interests || []), ...(user.cs_interests || []), ...(user.other_interests || []),
+      // CS areas Laya read from interests and project descriptions (lib/laya.js), if enabled
+      ...(user.ai_areas || []),
+    ]),
   };
 }
 

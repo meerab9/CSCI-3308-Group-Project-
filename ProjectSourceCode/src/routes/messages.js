@@ -16,6 +16,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { ensureMessageSchema } = require('../lib/messageSchema');
+const laya = require('../lib/laya');
 
 const router = express.Router();
 
@@ -194,6 +195,11 @@ router.post('/messages/:username', guard, async (req, res) => {
     if (!(await areConnected(me, other))) {
       return res.status(403).json({ error: `You can only message people you're connected with.` });
     }
+
+    // Laya check (no-op without LAYA_URL; see lib/laya.js).
+    const check = await laya.screen(body);
+    laya.recordFlag('message', me, other, body, check);
+    if (laya.isBlocked(check)) return res.status(400).json({ error: laya.BLOCKED_MESSAGE });
 
     const message = await db.one(
       `INSERT INTO messages (sender, recipient, body)
