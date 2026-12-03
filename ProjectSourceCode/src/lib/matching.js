@@ -6,6 +6,7 @@
 // the results as JSON.
 
 const { db } = require('../db');
+const { isTechnology } = require('./github');
 
 // One row per user. Free-text interests are split into lists in toProfile().
 // Passwords, sign-in identities, and profile pictures are left out on purpose.
@@ -137,7 +138,7 @@ function features(user, githubStats) {
       ...(user.skills || []),
       ...(user.projects || []).flatMap(p => p.technologies || []),
       ...(gh ? Object.keys(gh.languages).filter(l => !NOISE_LANGUAGES.has(l)) : []),
-      ...(gh ? gh.topics : []),
+      ...(gh ? gh.topics.filter(isTechnology) : []), // not every topic is a skill
     ]),
     interests: tagMap([
       ...(user.interests || []), ...(user.cs_interests || []), ...(user.other_interests || []),

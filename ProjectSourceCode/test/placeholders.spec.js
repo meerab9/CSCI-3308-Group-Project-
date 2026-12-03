@@ -29,7 +29,7 @@ describe('GitHub-only people', () => {
   const GH = {
     [`ghost-${tag}`]: { id: 900000000 + n, name: 'Ghost Coder', bio: 'Writes Rust', location: 'Denver',
       repos: [
-        { name: 'kernel', description: 'A toy OS', language: 'Rust', topics: ['os'], html_url: `https://github.com/ghost-${tag}/kernel` },
+        { name: 'kernel', description: 'A toy OS', language: 'Rust', topics: ['os', 'docker', 'palestine'], html_url: `https://github.com/ghost-${tag}/kernel` },
         { name: 'forked', description: 'fork', language: 'C', fork: true, html_url: 'x' },
       ] },
     [`claimme-${tag}`]: { id: 910000000 + n, name: 'Claim Me', repos: [
@@ -98,7 +98,7 @@ describe('GitHub-only people', () => {
       expect(res).to.have.status(401);
     });
 
-    it('creates a gh: profile from their public GitHub, with repos as projects (no forks)', async () => {
+    it('creates a gh: profile from their public GitHub, with repos as projects (no forks, no non-tech topics)', async () => {
       const agent = await loggedInAs(alice);
       const res = await agent.post('/api/placeholders').send({ github: `https://github.com/${ghost.toUpperCase()}` });
       agent.close();
@@ -109,7 +109,8 @@ describe('GitHub-only people', () => {
       expect(user).to.include({ is_placeholder: true, full_name: 'Ghost Coder', bio: 'Writes Rust', location: 'Denver', added_by: alice, password: null });
       expect(Number(user.github_id)).to.equal(GH[ghost].id);
       const projects = await db.any('SELECT project_name, technologies FROM projects WHERE username = $1', [`gh:${ghost}`]);
-      expect(projects).to.deep.equal([{ project_name: 'kernel', technologies: ['Rust', 'os'] }]);
+      // Topics that aren't technologies (os, palestine) are dropped.
+      expect(projects).to.deep.equal([{ project_name: 'kernel', technologies: ['Rust', 'docker'] }]);
     });
 
     it('returns the same profile when someone adds them again', async () => {

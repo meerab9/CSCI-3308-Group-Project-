@@ -66,6 +66,14 @@ describe('Import from GitHub', () => {
     await db.none('DELETE FROM users WHERE username IN ($1:csv)', [[me, stranger]]);
   });
 
+  it('only keeps topics that are technologies', () => {
+    const { technologies } = repoToProject({
+      name: 'wm', url: 'u', description: '', language: 'Rust',
+      topics: ['palestine', 'status-bar', 'nix', 'docker', 'windows'],
+    });
+    expect(technologies).to.deep.equal(['Rust', 'nix', 'docker']);
+  });
+
   it('turns a repo into a project, using its language and topics as technologies', () => {
     const project = repoToProject({
       name: 'planner', url: 'https://github.com/x/planner', description: ' A study planner ',

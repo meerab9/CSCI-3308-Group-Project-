@@ -12,7 +12,7 @@
 // (removePlaceholder), which stops anyone adding them again.
 
 const { db } = require('../db');
-const { toLogin, fetchPublicProfile, listRepos, repoToProject } = require('./github');
+const { toLogin, fetchPublicProfile, listRepos, repoToProject, isTechnology } = require('./github');
 
 const PREFIX = 'gh:';
 const MAX_ADDS_PER_DAY = 20;
@@ -215,6 +215,26 @@ async function removePlaceholder(githubId, login) {
   });
 }
 
+// Drops non-technology GitHub topics (e.g. "palestine", "status-bar") from
+// placeholder projects added before repoToProject filtered them. Run at
+// startup; only touches placeholders, never what real users chose.
+async function cleanPlaceholderTechnologies() {
+  const rows = await db.any(
+    `SELECT p.project_id, p.technologies FROM projects p
+       JOIN users u ON u.username = p.username
+      WHERE u.is_placeholder AND p.technologies IS NOT NULL`
+  );
+  let changed = 0;
+  for (const row of rows) {
+    const kept = row.technologies.filter(isTechnology);
+    if (kept.length !== row.technologies.length) {
+      await db.none('UPDATE projects SET technologies = $2 WHERE project_id = $1', [row.project_id, kept]);
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
 // Placeholders nobody has reached out to, older than STALE_DAYS. Run at startup.
 async function cleanupStalePlaceholders() {
   const res = await db.result(
@@ -233,6 +253,7 @@ module.exports = {
   placeholderFor,
   removePlaceholder,
   cleanupStalePlaceholders,
+  cleanPlaceholderTechnologies,
   isPlaceholderUsername,
   placeholderUsername,
 };
