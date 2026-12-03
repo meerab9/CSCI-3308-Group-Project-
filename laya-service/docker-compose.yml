@@ -1,0 +1,26 @@
+# Runs on the Linode. Caddy serves HTTPS on 443 (certificate from Let's Encrypt
+# for LAYA_DOMAIN) and forwards to the API, which is not exposed directly.
+services:
+  laya:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - models:/models
+    expose:
+      - "8000"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - laya
+volumes:
+  models:
+  caddy_data:

@@ -17,6 +17,7 @@ const { ensureMessageSchema } = require('./lib/messageSchema');
 const { isValidUsername, isValidPassword, normalizeGithub, trimOrNull, safeLinkUrl } = require('./lib/validators');
 const validateRegistration = require('./validateRegistration');
 const { connectedGithub } = require('./lib/github');
+const { claimPlaceholder, placeholderFor, removePlaceholder } = require('./lib/placeholders');
 
 // *****************************************************
 // <!-- Section 2 : View Engine -->
@@ -157,6 +158,11 @@ app.use('/api', require('./routes/matches'));
 // JSON API for messaging (conversations, threads, sending) — see routes/messages.js.
 app.use('/api', require('./routes/messages'));
 
+// GitHub-only people, passes and notifications — see lib/placeholders.js.
+app.use('/api', require('./routes/placeholders'));
+app.use('/api', require('./routes/passes'));
+app.use('/api', require('./routes/notifications'));
+
 // Import from GitHub page (pick repos to add as projects) — see routes/githubImport.js.
 app.use(require('./routes/githubImport'));
 
@@ -164,7 +170,10 @@ app.use(require('./routes/githubImport'));
 // shell; resources/discover/discover.js loads ranked matches from /api/matches.
 app.get('/discover', requireAuth, (req, res) => {
   const message = req.query.welcome ? `Welcome, ${req.session.user.username}! Here are your best matches.` : undefined;
-  res.render('pages/discover', { message });
+  // Requests people sent to their GitHub-only placeholder before they joined.
+  const claimed = req.session.claimedRequests || 0;
+  delete req.session.claimedRequests;
+  res.render('pages/discover', { message, claimed, claimedPlural: claimed !== 1 });
 });
 // Messaging page. The page itself is a shell; resources/js/messages.js loads
 // conversations and threads from the /api messaging routes.
@@ -274,6 +283,24 @@ app.post('/register/complete', withUpload, async (req, res) => {
     console.log(err);
     if (!res.headersSent) failRegister(req, res, 'Something went wrong creating your account. Please try again.', 500);
   }
+});
+
+// Someone signing in with GitHub for the first time removes the GitHub-only
+// placeholder others made for them, instead of joining.
+app.post('/register/remove-placeholder', async (req, res) => {
+  const pending = req.session.pendingOAuth;
+  if (!pending || pending.provider !== 'github') return res.redirect('/register');
+  try {
+    await removePlaceholder(Number(pending.providerId), pending.githubLogin);
+  } catch (err) {
+    console.log(err);
+    return res.status(500).render('pages/register', registerViewData(pending.prefill, 'Could not remove your profile. Please try again.', pending));
+  }
+  delete req.session.pendingOAuth;
+  req.session.save(() => res.render('pages/login', {
+    ...loginViewData(),
+    message: "Done. Your GitHub-only profile was removed and nobody can add you again.",
+  }));
 });
 
 //Jessica's routes for profile pages
@@ -1093,6 +1120,9 @@ app.get('/auth/:provider/callback', async (req, res) => {
         );
         if (owner.username !== username) return false; // someone else's GitHub
         await t.none('UPDATE users SET github = $1 WHERE username = $2;', [profile.github, username]);
+        // Take over a GitHub-only placeholder someone made for this account.
+        const claim = await claimPlaceholder(t, username, Number(profile.providerId), profile.github);
+        if (claim.moved) req.session.claimedRequests = claim.moved;
         return true;
       });
       if (!linked) return linkFail('taken');
@@ -1107,14 +1137,23 @@ app.get('/auth/:provider/callback', async (req, res) => {
     if (existing) {
       // Keep their GitHub username current (it can be renamed on GitHub).
       if (name === 'github') {
-        await db.none('UPDATE users SET github = $1 WHERE username = $2;', [profile.github, existing.username]);
+        await db.tx(async t => {
+          await t.none('UPDATE users SET github = $1 WHERE username = $2;', [profile.github, existing.username]);
+          const claim = await claimPlaceholder(t, existing.username, Number(profile.providerId), profile.github);
+          if (claim.moved) req.session.claimedRequests = claim.moved;
+        });
       }
       req.session.user = { username: existing.username };
       return req.session.save(() => res.redirect('/discover'));
     }
 
-    // New user -> finish profile on /register/complete.
+    // New user -> finish profile on /register/complete. If someone already
+    // added their GitHub account, that page offers to keep or remove it.
+    const placeholder = name === 'github'
+      ? await placeholderFor(Number(profile.providerId), profile.github)
+      : null;
     req.session.pendingOAuth = {
+      placeholder,
       provider: name,
       providerLabel: provider.label,
       providerId: profile.providerId,
@@ -1271,6 +1310,10 @@ async function createUser(req, res, { passwordHash = null, identity = null, fall
           [identity.provider, identity.providerId, username]
         );
       }
+      if (verifiedGithub) {
+        const claim = await claimPlaceholder(t, username, Number(identity.providerId), verifiedGithub);
+        if (claim.moved) req.session.claimedRequests = claim.moved;
+      }
     });
   } catch (err) {
     if (err.code === '23505' && err.constraint === 'users_pkey') {
@@ -1326,7 +1369,12 @@ function registerViewData(form = {}, message, pending) {
     error: Boolean(message),
     lookingFor: form.looking_for || 'both',
     oauth: pending
-      ? { providerLabel: pending.providerLabel, avatarUrl: pending.avatarUrl, isGithub: pending.provider === 'github' }
+      ? {
+        providerLabel: pending.providerLabel,
+        avatarUrl: pending.avatarUrl,
+        isGithub: pending.provider === 'github',
+        placeholder: pending.placeholder ? { ...pending.placeholder, many: pending.placeholder.requests !== 1 } : null,
+      }
       : null,
     googleEnabled: isConfigured(OAUTH_PROVIDERS.google),
     githubEnabled: isConfigured(OAUTH_PROVIDERS.github),

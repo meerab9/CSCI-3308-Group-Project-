@@ -35,6 +35,7 @@ router.get('/discover', requireLogin, async (req, res) => {
                 u.location,
                 u.bio,
                 u.looking_for,
+                u.is_placeholder,
 
                 COALESCE(
                     (
@@ -114,7 +115,8 @@ router.get('/discover/:username', requireLogin, async (req, res) => {
                 major,
                 location,
                 bio,
-                looking_for
+                looking_for,
+                is_placeholder
             FROM users
             WHERE username = $1;
             `,

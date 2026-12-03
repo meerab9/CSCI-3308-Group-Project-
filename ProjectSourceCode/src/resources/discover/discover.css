@@ -42,7 +42,8 @@
     gap: 0.4rem;
 }
 
-.match-filter {
+.match-filter,
+.match-source {
     padding: 0.4rem 0.9rem;
     border: 1px solid var(--border);
     border-radius: 999px;
@@ -54,12 +55,14 @@
     transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
-.match-filter:hover {
+.match-filter:hover,
+.match-source:hover {
     color: var(--text);
     border-color: var(--green);
 }
 
-.match-filter.active {
+.match-filter.active,
+.match-source.active {
     background: var(--green);
     border-color: var(--green);
     color: #202A23;
@@ -440,5 +443,61 @@
 
     .matched-on .tip {
         margin-left: 0;
+    }
+}
+
+/* ---------- GitHub-only people (src/lib/placeholders.js) ---------- */
+
+.matches-filter-groups {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+}
+
+.add-github {
+    max-width: 32rem;
+    margin-bottom: 1.25rem;
+}
+
+.add-github .form-text {
+    color: var(--muted);
+}
+
+.match-card.github-only {
+    border-style: dashed;
+}
+
+.github-only-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0 0.5rem;
+    border: 1px dashed var(--green);
+    border-radius: 999px;
+    color: var(--green);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.passed-link {
+    margin-top: 1rem;
+    text-align: center;
+}
+
+.pass-item {
+    display: flex;
+    align-items: center;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.notifications-banner ul {
+    padding-left: 1.1rem;
+}
+
+@media (max-width: 720px) {
+    .matches-filter-groups {
+        align-items: flex-start;
     }
 }

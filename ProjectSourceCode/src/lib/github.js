@@ -50,6 +50,29 @@ async function ownRepos(login) {
   return (await res.json()).filter(r => !r.fork);
 }
 
+// A GitHub user's public profile, or null if there's no such user.
+// Used to add GitHub-only people (lib/placeholders.js).
+async function fetchPublicProfile(login) {
+  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'GitMatch' };
+  const auth = authHeader();
+  if (auth) headers.Authorization = auth;
+
+  const res = await fetch(`https://api.github.com/users/${encodeURIComponent(login)}`,
+    { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GitHub ${res.status} for ${login}`);
+  const u = await res.json();
+  if (u.type && u.type !== 'User') return null; // organizations can't join
+  return {
+    id: u.id,
+    login: u.login,
+    name: u.name || null,
+    bio: u.bio || null,
+    avatar_url: u.avatar_url || null,
+    location: u.location || null,
+  };
+}
+
 async function fetchFromGithub(login) {
   const repos = await ownRepos(login);
   if (!repos) return { login, found: false, languages: {}, topics: [], repo_count: 0 };
@@ -148,12 +171,36 @@ async function listRepos(login) {
     }));
 }
 
+// GitHub topics that name a technology. Topics are free-form tags, so a repo
+// can be tagged "palestine" or "status-bar"; only these count as skills.
+const TECH_TOPICS = new Set(`
+  python javascript typescript rust go golang java kotlin swift c cpp csharp ruby php scala
+  haskell elixir erlang clojure lua perl r julia dart zig nim ocaml fsharp nix bash shell
+  powershell sql html css sass scss webassembly wasm solidity matlab assembly verilog vhdl
+  react reactjs nextjs vue vuejs nuxt svelte sveltekit angular solidjs remix astro htmx
+  express nodejs node deno bun django flask fastapi rails ruby-on-rails laravel spring
+  spring-boot dotnet aspnet flutter react-native electron tauri tailwindcss bootstrap jquery
+  graphql grpc websocket rest-api unity unreal-engine godot pygame bevy opengl vulkan webgl
+  threejs pytorch tensorflow keras scikit-learn pandas numpy jupyter machine-learning
+  deep-learning llm nlp computer-vision data-science data-analysis langchain huggingface
+  docker kubernetes terraform ansible aws gcp azure serverless linux nixos neovim vim emacs
+  github-actions postgresql postgres mysql sqlite mongodb redis firebase supabase prisma
+  elasticsearch kafka blockchain ethereum web3 smart-contracts arduino raspberry-pi esp32
+  embedded iot robotics ros compiler interpreter operating-system kernel game-engine
+  game-development cli tui android ios
+`.split(/\s+/).filter(Boolean));
+
+// Keeps languages (GitHub language names are capitalized, like "Rust" or
+// "C++") and technology topics; drops every other topic (topics are always
+// lowercase slugs).
+const isTechnology = t => !/^[a-z0-9-]+$/.test(t) || TECH_TOPICS.has(t);
+
 // A repo from listRepos as a row for the projects table. Its main language
-// and topics become the project's technologies, which Matches uses.
+// and technology topics become the project's technologies, which Matches uses.
 function repoToProject(repo) {
   const seen = new Set();
   const technologies = [repo.language, ...repo.topics]
-    .filter(t => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
+    .filter(t => t && isTechnology(t) && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
     .slice(0, 10);
   return {
     project_name: repo.name.slice(0, 150),
@@ -163,4 +210,4 @@ function repoToProject(repo) {
   };
 }
 
-module.exports = { getGithubStats, toLogin, connectedGithub, listRepos, repoToProject };
+module.exports = { getGithubStats, toLogin, connectedGithub, listRepos, repoToProject, fetchPublicProfile, isTechnology };

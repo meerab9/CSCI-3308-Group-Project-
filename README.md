@@ -30,6 +30,23 @@ Once a profile is created users will be able to see a list of other users and cl
 
 https://git-match.onrender.com/discover
 
+## Deploy with one command
+
+Copy your `.env` into `ProjectSourceCode/` (the same file used to run it
+locally; see `.env.example`), then from the repo root:
+
+```sh
+./deploy.py             # deploy through the Render API
+./deploy.py --github    # push this branch; Render deploys the push
+./deploy.py --dry-run   # show what it would do
+```
+
+It finds the Render database and web service by name (creating them on the
+first run), fills in the database settings and `BASE_URL` itself, copies the
+`.env` settings to the service, deploys, and waits until the site is live.
+Only python3 and git are needed. Add `RENDER_API_KEY` to the `.env` unless
+`render login` was run on that machine.
+
 ## Run Locally
 
 **Prerequisite:** [Docker](https://www.docker.com/products/docker-desktop/)
@@ -67,6 +84,16 @@ Fill in your GitHub, skills and interests to get better matches.
 **GitHub import:** sign up with GitHub, or press **Connect with GitHub** on
 your profile, and GitMatch lists your public repos so you can add them as
 projects in one click (their language and topics become the project's tech).
+
+**GitHub-only people:** on Matches, **Add someone by GitHub** puts anyone on
+GitMatch by their GitHub username, built from their public profile and repos,
+even if they haven't joined. Everyone sees them (marked *Not on GitMatch yet*,
+with a filter to show only them or only members). You can **Potentially
+connect** (they get the request when they join) or **Pass**. Passes are saved,
+and **People you passed** can undo them. When that person signs up with GitHub
+or presses **Connect with GitHub**, they take over the profile, with every
+request sent to it, and the senders are notified. They can remove it instead,
+which stops anyone adding them again. Code: `src/lib/placeholders.js`.
 
 Code: `ProjectSourceCode/src/lib/matching.js` (scoring) and `src/lib/github.js`
 (public GitHub data, cached for a day). Both endpoints require login:

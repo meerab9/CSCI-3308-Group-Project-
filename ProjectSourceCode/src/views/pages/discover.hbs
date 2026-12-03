@@ -5,17 +5,50 @@
 <div class="matches-page">
   {{> message}}
 
+  {{#if claimed}}
+  <div class="alert alert-success small" role="status" id="claimedBanner">
+    <i class="bi bi-envelope-heart"></i>
+    <strong>{{claimed}} {{#if claimedPlural}}people{{else}}person{{/if}}</strong>
+    wanted to connect with you before you joined.
+    <a href="/messages">See {{#if claimedPlural}}their requests{{else}}the request{{/if}} →</a>
+  </div>
+  {{/if}}
+
+  <!-- Unread notifications, e.g. "@x joined GitMatch and has your request". -->
+  <div class="alert alert-info small notifications-banner" id="notifications" role="status" hidden>
+    <ul class="mb-1" id="notificationList"></ul>
+    <button type="button" class="btn btn-link btn-sm p-0" id="dismissNotifications">Dismiss</button>
+  </div>
+
   <header class="matches-heading">
     <div>
       <h1>Your matches</h1>
       <p>Ranked by the skills, interests and GitHub languages you share.</p>
     </div>
-    <div class="matches-filters" role="group" aria-label="Filter matches">
-      <button type="button" class="match-filter active" data-filter="all">All</button>
-      <button type="button" class="match-filter" data-filter="study">Study partners</button>
-      <button type="button" class="match-filter" data-filter="friends">Friends</button>
+    <div class="matches-filter-groups">
+      <div class="matches-filters" role="group" aria-label="Filter by what they're looking for">
+        <button type="button" class="match-filter active" data-filter="all">All</button>
+        <button type="button" class="match-filter" data-filter="study">Study partners</button>
+        <button type="button" class="match-filter" data-filter="friends">Friends</button>
+      </div>
+      <div class="matches-filters" role="group" aria-label="Filter by whether they're on GitMatch">
+        <button type="button" class="match-source active" data-source="all">Everyone</button>
+        <button type="button" class="match-source" data-source="joined">On GitMatch</button>
+        <button type="button" class="match-source" data-source="github">Not on GitMatch yet</button>
+      </div>
     </div>
   </header>
+
+  <!-- Add a GitHub-only person to the network (lib/placeholders.js). -->
+  <form class="add-github" id="addGithubForm" autocomplete="off">
+    <label for="addGithubInput" class="visually-hidden">GitHub username</label>
+    <div class="input-group">
+      <span class="input-group-text"><i class="bi bi-github"></i></span>
+      <input type="text" class="form-control" id="addGithubInput" placeholder="Add someone by GitHub username" maxlength="100">
+      <button type="submit" class="btn btn-outline-secondary" id="addGithubButton">Add</button>
+    </div>
+    <div class="form-text" id="addGithubStatus">They'll show up for everyone. You can send them a request now, and they'll get it when they join.</div>
+  </form>
 
   <!-- What you were matched on, and what to add for better matches. -->
   <div class="matched-on" id="matchedOn" hidden></div>
@@ -31,6 +64,8 @@
     <h3>No more matches</h3>
     <p>You've seen everyone for now. Check back as more people join.</p>
   </div>
+
+  <p class="passed-link"><button type="button" class="btn btn-link btn-sm" id="showPasses">People you passed</button></p>
 </div>
 
 <!-- Shown after a connection request is sent -->
@@ -42,6 +77,22 @@
         <h3 id="connectionTitle">Request sent!</h3>
         <p id="connectionMessage">Your connection request has been sent.</p>
         <button type="button" class="btn btn-brand" data-bs-dismiss="modal">Keep matching</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- People you passed, with Undo -->
+<div class="modal fade matches-modal" id="passesModal" tabindex="-1" aria-labelledby="passesTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title fs-5" id="passesTitle">People you passed</h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <ul class="list-unstyled mb-0" id="passList"></ul>
+        <p class="text-muted small mb-0" id="passEmpty" hidden>You haven't passed on anyone.</p>
       </div>
     </div>
   </div>

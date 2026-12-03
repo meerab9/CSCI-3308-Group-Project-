@@ -1,0 +1,6 @@
+{$LAYA_DOMAIN} {
+	request_body {
+		max_size 256KB
+	}
+	reverse_proxy laya:8000
+}

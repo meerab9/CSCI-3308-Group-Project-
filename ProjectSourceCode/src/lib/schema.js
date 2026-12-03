@@ -18,7 +18,7 @@ const { db } = require('../db');
 const INIT_DIR = path.join(__dirname, '..', 'init_data');
 
 // Table/column definitions. Run on every start.
-const SCHEMA_FILES = ['001_create.sql', '002_discover_schema.sql'];
+const SCHEMA_FILES = ['001_create.sql', '002_discover_schema.sql', '004_placeholders.sql'];
 
 // Demo users for Discover. Only loaded into a database that has no users yet,
 // so deleting a demo user doesn't bring them back on the next restart.
@@ -56,7 +56,11 @@ async function ensureSchema(options) {
   await waitForDatabase(options);
 
   const { exists: hadUsersTable } = await db.one("SELECT to_regclass('public.users') IS NOT NULL AS exists");
-  const userCount = hadUsersTable ? (await db.one('SELECT COUNT(*)::int AS n FROM users')).n : 0;
+  // GitHub-only placeholders ("gh:<login>") don't count: a database with only
+  // those still gets the sample users.
+  const userCount = hadUsersTable
+    ? (await db.one("SELECT COUNT(*)::int AS n FROM users WHERE username NOT LIKE 'gh:%'")).n
+    : 0;
 
   // Upgrades first: 001 creates an index on messages.read_at, which would
   // fail on an older messages table that doesn't have that column yet.

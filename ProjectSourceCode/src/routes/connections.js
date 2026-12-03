@@ -17,6 +17,7 @@
 
 const express = require('express');
 const { db } = require('../db');
+const laya = require('../lib/laya');
 
 const router = express.Router();
 
@@ -73,6 +74,11 @@ router.post('/connections/:username', requireLogin, async (req, res) => {
   if (message && message.length > MAX_INTRO_LENGTH) {
     return res.status(400).json({ error: `Keep your message to ${MAX_INTRO_LENGTH} characters or fewer.` });
   }
+
+  // Laya check on the intro note (no-op without LAYA_URL; see lib/laya.js).
+  const check = message ? await laya.screen(message) : null;
+  laya.recordFlag('intro', me, other, message, check);
+  if (laya.isBlocked(check)) return res.status(400).json({ error: laya.BLOCKED_MESSAGE });
 
   try {
     const result = await db.tx(async (t) => {

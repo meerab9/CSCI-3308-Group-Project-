@@ -4,6 +4,7 @@
 
 const app = require('./app');
 const { ensureSchema } = require('./lib/schema');
+const { cleanupStalePlaceholders, cleanPlaceholderTechnologies } = require('./lib/placeholders');
 
 const port = process.env.PORT || 3000;
 
@@ -17,6 +18,11 @@ process.on('unhandledRejection', (err) => {
 // Make sure every table and column exists before taking requests, so older or
 // empty local databases (and a fresh Render database) just work.
 ensureSchema()
+  // GitHub-only placeholders nobody contacted in 90 days (lib/placeholders.js).
+  .then(() => cleanupStalePlaceholders())
+  .then((n) => { if (n) console.log(`Removed ${n} unused GitHub-only profile(s).`); })
+  .then(() => cleanPlaceholderTechnologies())
+  .then((n) => { if (n) console.log(`Cleaned topics on ${n} GitHub-only project(s).`); })
   .catch((err) => {
     console.error('Could not update the database schema:', err.message || err);
   })
