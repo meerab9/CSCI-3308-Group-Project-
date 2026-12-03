@@ -12,7 +12,7 @@
 #
 # Needs: linode-cli (logged in), gh (logged in, admin on the repo), curl,
 # openssl, ssh-keygen, python3.
-# Writes to laya-service/.secrets/ (gitignored): api_key, root_pass, deploy_key, url.
+# Writes to laya-service/.secrets/ (gitignored): api_key, root_pass, deploy_key, log_token, url.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -58,6 +58,7 @@ fi
 
 # --- secrets -----------------------------------------------------------------
 [ -s "$SECRETS/api_key" ] || { openssl rand -hex 32 > "$SECRETS/api_key"; chmod 600 "$SECRETS/api_key"; }
+[ -s "$SECRETS/log_token" ] || { openssl rand -hex 16 > "$SECRETS/log_token"; chmod 600 "$SECRETS/log_token"; }
 [ -s "$SECRETS/root_pass" ] || { openssl rand -base64 33 | tr -d '\n' > "$SECRETS/root_pass"; chmod 600 "$SECRETS/root_pass"; }
 # Read-only deploy key so the server can clone the private repo.
 if [ ! -s "$SECRETS/deploy_key" ]; then
@@ -107,11 +108,11 @@ fi
 
 # --- user data: deploy/boot.sh with the repo, deploy key and .env filled in ----
 ENV_B64="$(printf 'LAYA_API_KEY=%s\nLAYA_DOMAIN=%s\n' "$(cat "$SECRETS/api_key")" "$DOMAIN" | base64 | tr -d '\n')"
-USER_DATA="$(REPO="$REPO" BRANCH="$BRANCH" ENV_B64="$ENV_B64" \
+USER_DATA="$(REPO="$REPO" BRANCH="$BRANCH" ENV_B64="$ENV_B64" LOG_TOKEN="$(cat "$SECRETS/log_token")" \
   DEPLOY_KEY_B64="$(base64 < "$SECRETS/deploy_key" | tr -d '\n')" python3 - <<'EOF'
 import os, base64, pathlib
 script = pathlib.Path("deploy/boot.sh").read_text()
-for name in ("REPO", "BRANCH", "ENV_B64", "DEPLOY_KEY_B64"):
+for name in ("REPO", "BRANCH", "ENV_B64", "DEPLOY_KEY_B64", "LOG_TOKEN"):
     script = script.replace(f"__{name}__", os.environ[name])
 print(base64.b64encode(script.encode()).decode())
 EOF
@@ -123,13 +124,14 @@ lin linodes rebuild "$ID" --image "$IMAGE" --root_pass "$(cat "$SECRETS/root_pas
 
 until [ "$(lin linodes view "$ID" | jget "d[0]['status']")" = "running" ]; do sleep 5; done
 echo "Booted. The server now installs Docker, clones $REPO, builds the service and downloads the model."
+echo "Setup log (until it finishes, or if it fails): http://$IP/$(cat "$SECRETS/log_token")/boot.log"
 
 say "Waiting for $URL/health (usually 10-15 minutes)"
 if wait_healthy "$URL"; then
   echo "Ready: $URL"
 else
   echo "Not ready yet (or this machine can't reach it). Check later with: ./deploy/deploy.sh --status"
-  echo "The server logs its setup to /var/log/laya-boot.log."
+  echo "Setup log: http://$IP/$(cat "$SECRETS/log_token")/boot.log (served while setting up or after a failure)"
 fi
 echo
 echo "Set these on the git-match web service (Render > Environment):"

@@ -10,6 +10,18 @@
 exec > /var/log/laya-boot.log 2>&1
 set -euxo pipefail
 
+# No SSH is needed to see this log: until Caddy takes port 80 it is served at
+# http://<ip>/__LOG_TOKEN__/boot.log (the token is in .secrets/log_token), and
+# again if any step below fails.
+LOGDIR=/srv/bootlog
+install -d -m 755 "$LOGDIR/__LOG_TOKEN__"
+: > "$LOGDIR/index.html"   # no directory listing at /
+ln -sf /var/log/laya-boot.log "$LOGDIR/__LOG_TOKEN__/boot.log"
+serve_log() { (cd "$LOGDIR" && setsid python3 -m http.server 80 >/dev/null 2>&1 &); }
+stop_log() { pkill -f 'http.server 80' || true; sleep 1; }
+trap 'rc=$?; if [ $rc -ne 0 ]; then echo "FAILED with exit code $rc"; stop_log; serve_log; fi' EXIT
+serve_log
+
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -yq docker.io docker-compose-v2 git
@@ -23,8 +35,10 @@ fi
 
 # Read-only access to the one repo. GitHub's published host key, not trust-on-first-use.
 install -d -m 700 /root/.ssh
+set +x   # keep the deploy key and .env out of the log
 echo '__DEPLOY_KEY_B64__' | base64 -d > /root/.ssh/laya_deploy
 chmod 600 /root/.ssh/laya_deploy
+set -x
 echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> /root/.ssh/known_hosts
 cat > /root/.ssh/config <<'EOF'
 Host github.com
@@ -34,7 +48,9 @@ EOF
 
 APP=/opt/git-match-laya
 git clone --depth 1 --branch '__BRANCH__' 'git@github.com:__REPO__.git' "$APP"
+set +x
 (umask 077; echo '__ENV_B64__' | base64 -d > "$APP/laya-service/.env")
+set -x
 
 # Pull-and-rebuild script, run now and every 5 minutes by a systemd timer.
 cat > /usr/local/bin/laya-update <<'EOF'
@@ -72,5 +88,6 @@ EOF
 systemctl daemon-reload
 systemctl enable --now laya-update.timer
 
+stop_log   # Caddy needs port 80 for the certificate
 /usr/local/bin/laya-update --force
 echo "laya-service started"
