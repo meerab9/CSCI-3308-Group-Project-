@@ -30,6 +30,22 @@ Once a profile is created users will be able to see a list of other users and cl
 
 https://git-match.onrender.com/discover
 
+## Deploy with one command
+
+Put your keys in one file (start from `deploy.env.example`; keep the filled-in
+copy off GitHub, e.g. on a USB stick), then from the repo root:
+
+```sh
+./deploy.py /Volumes/USB/gitmatch.env            # deploy through the Render API
+./deploy.py /Volumes/USB/gitmatch.env --github   # push this branch; Render deploys the push
+./deploy.py /Volumes/USB/gitmatch.env --dry-run  # show what it would do
+```
+
+It finds the Render workspace, database and web service by name (creating
+them on the first run), fills in the database settings and `BASE_URL`
+itself, copies the file's settings to the service, deploys, and waits until
+the site is live. Only python3 and git are needed.
+
 ## Run Locally
 
 **Prerequisite:** [Docker](https://www.docker.com/products/docker-desktop/)

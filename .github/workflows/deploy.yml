@@ -14,8 +14,10 @@ jobs:
         env:
           HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
+          # Without a hook there's nothing to do: a Render service with auto-deploy
+          # (like the one ./deploy.py makes) already deploys every push.
           if [ -z "$HOOK" ]; then
-            echo "RENDER_DEPLOY_HOOK_URL secret is not set"
-            exit 1
+            echo "::notice::RENDER_DEPLOY_HOOK_URL is not set; skipping (Render auto-deploy handles pushes)"
+            exit 0
           fi
           curl --fail --silent --show-error --output /dev/null -X POST "$HOOK"
