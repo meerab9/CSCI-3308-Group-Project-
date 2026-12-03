@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Deploy GitMatch to Render from one .env file.
+"""Deploy GitMatch to Render using the project's own .env file.
 
-    ./deploy.py /Volumes/USB/gitmatch.env            deploy through the Render API
-    ./deploy.py /Volumes/USB/gitmatch.env --github   push this branch to GitHub and let
-                                                     Render deploy the pushed commit
-    ./deploy.py /Volumes/USB/gitmatch.env --dry-run  show what would happen, change nothing
+    ./deploy.py             deploy through the Render API
+    ./deploy.py --github    push this branch to GitHub; Render deploys the push
+    ./deploy.py --dry-run   show what would happen, change nothing
 
-The .env file holds your keys (see deploy.env.example). Everything else is
-worked out here: the Render workspace, the Postgres database and the web
-service are found by name (and created on the first run), the database
-settings come from Render, and BASE_URL is the service's own URL. The file's
-values are copied to the service's environment, then it deploys and waits
-until the site answers.
+It reads ProjectSourceCode/.env, the same file the app uses locally (give
+another path as an argument to use a different one). Besides the app's keys
+it can hold RENDER_API_KEY (not needed if `render login` was run here), and
+RENDER_WORKSPACE when the account has several workspaces.
+
+Everything else is worked out here: the Render database and web service are
+found by name (and created on the first run), the database settings come from
+Render (the file's local POSTGRES_* values are ignored), and BASE_URL becomes
+the service's own URL. The app settings are copied to the service, then it
+deploys and waits until the site answers.
 
 Needs python3 and git; --github also needs push access to the repo.
 Nothing from the .env file is printed, only the names of the keys.
@@ -198,16 +201,12 @@ def ensure_service(r, owner, name, repo, branch):
     return res.get("service", res), True
 
 
-def wait_for_deploy(r, svc, deploy_id=None, commit=None):
-    """Waits for one deploy (by id, or the newest one for a commit) to go live."""
+def wait_for_deploy(r, svc, deploy_id):
+    """Waits for one deploy to go live."""
     start = time.time()
     last = None
     while time.time() - start < 20 * 60:
-        if deploy_id:
-            d = r.call("GET", f"/services/{svc['id']}/deploys/{deploy_id}")
-        else:
-            d = next((x for x in r.items(f"/services/{svc['id']}/deploys?limit=10", "deploy")
-                      if (x.get("commit") or {}).get("id", "").startswith(commit)), None)
+        d = r.call("GET", f"/services/{svc['id']}/deploys/{deploy_id}")
         if d:
             if d["status"] != last:
                 print(f"    {d['status']}", flush=True)
@@ -225,12 +224,12 @@ def main():
     args = sys.argv[1:]
     flags = {a for a in args if a.startswith("--")}
     files = [a for a in args if not a.startswith("--")]
-    if len(files) != 1 or flags - {"--github", "--dry-run"}:
+    if len(files) > 1 or flags - {"--github", "--dry-run"}:
         print(__doc__)
         sys.exit(2)
-    env_path = Path(files[0]).expanduser()
+    env_path = Path(files[0]).expanduser() if files else ROOT / "ProjectSourceCode" / ".env"
     if not env_path.is_file():
-        die(f"No such file: {env_path}")
+        die(f"No such file: {env_path}. Copy your .env there (start from ProjectSourceCode/.env.example).")
     via_github = "--github" in flags
     dry_run = "--dry-run" in flags
     env = read_env(env_path)
@@ -283,14 +282,23 @@ def main():
         commit = git("rev-parse", "HEAD")
         say(f"Pushing {branch} to {repo}")
         subprocess.run(["git", "-C", str(ROOT), "push", "origin", branch], check=True)
+        # Render auto-deploys a push only when it changes files under the
+        # service's root folder (ProjectSourceCode/), so wait a minute for that
+        # deploy and start one ourselves if it doesn't come.
+        started = None
         if remote != commit and svc.get("autoDeploy", "yes") == "yes":
+            for _ in range(12):
+                time.sleep(5)
+                started = next((x for x in r.items(f"/services/{svc['id']}/deploys?limit=5", "deploy")
+                                if (x.get("commit") or {}).get("id") == commit), None)
+                if started:
+                    break
+        if started:
             say(f"Render is deploying {commit[:7]} from the push")
-            time.sleep(15)
-            wait_for_deploy(r, svc, commit=commit)
         else:
             say(f"Deploying {commit[:7]}")
-            d = r.call("POST", f"/services/{svc['id']}/deploys", {"commitId": commit}, write=True)
-            wait_for_deploy(r, svc, deploy_id=d["id"])
+            started = r.call("POST", f"/services/{svc['id']}/deploys", {"commitId": commit}, write=True)
+        wait_for_deploy(r, svc, deploy_id=started["id"])
     else:
         say(f"Deploying the newest commit on {branch} that GitHub has (to send local commits too, use --github)")
         d = r.call("POST", f"/services/{svc['id']}/deploys", {}, write=True)

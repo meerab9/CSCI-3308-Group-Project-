@@ -1,3 +1,2 @@
 
-# Filled-in deploy files (deploy.env.example is the template)
-*.env
+.env
