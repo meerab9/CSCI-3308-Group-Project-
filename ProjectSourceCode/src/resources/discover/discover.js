@@ -146,9 +146,18 @@ function createMatchCard(match, rank) {
     const shared = match.shared || { tech: [], interests: [] };
     const techTags = [...(match.skills || []), ...(match.projects || []).flatMap(p => p.technologies || [])];
     const interestTags = [...(match.interests || []), ...(match.cs_interests || []), ...(match.other_interests || [])];
+    // One tag per name, ignoring case and -/_ ("Rust" and "rust", "Node-JS" and
+    // "node js"); the first spelling wins, so the capitalized language name does.
+    const unique = tags => {
+        const seen = new Set();
+        return tags.filter(tag => {
+            const key = String(tag).toLowerCase().replace(/[-_\s]+/g, " ").trim();
+            return key && !seen.has(key) && seen.add(key);
+        });
+    };
     [
-        tagRow("Skills", [...new Set(techTags)], shared.tech),
-        tagRow("Interests", [...new Set(interestTags)], shared.interests),
+        tagRow("Skills", unique(techTags), shared.tech),
+        tagRow("Interests", unique(interestTags), shared.interests),
         tagRow("GitHub", match.github_languages, shared.tech),
     ].forEach(row => row && details.appendChild(row));
 
